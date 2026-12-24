@@ -1,0 +1,659 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#ffe3e6">
+<title>Pra Nana</title>
+<style>
+html,body{margin:0;height:100%;background:#ffe3e6;overflow:hidden}
+body{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;height:100%}
+#palco{position:relative;line-height:0;cursor:pointer;flex:0 0 auto}
+canvas{image-rendering:pixelated;display:block}
+#barra{flex:1 1 auto;width:100%;max-width:560px;overflow-y:auto;padding:16px 20px 30px;box-sizing:border-box;
+  -webkit-overflow-scrolling:touch;text-align:center;border-top:3px solid #f0668a;background:#fffaf6}
+#barra.fecha{display:none}
+#barra p{margin:0 0 3px;color:#6b3a49;font:14px/1.6 -apple-system,Segoe UI,Roboto,sans-serif}
+#barra .fim{margin-top:12px;color:#c93f68;font-weight:600}
+#barra button{margin:16px 0 4px;border:0;border-radius:10px;padding:12px 22px;
+  background:#cf446c;color:#fffdfa;font:600 16px -apple-system,Segoe UI,Roboto,sans-serif;cursor:pointer}
+</style>
+</head>
+<body>
+<div id="palco"><canvas id="tela"></canvas><div id="barra" class="fecha"></div></div>
+<script>
+"use strict";
+
+/* ================= 1. a tela de desenho ================= */
+var LW = 180, LH = 360;
+var PX = new Uint8ClampedArray(LW*LH*4);
+var HEX = {};
+function rgb(c){ if(HEX[c]) return HEX[c]; var v=[1,3,5].map(function(i){return parseInt(c.substr(i,2),16);}); HEX[c]=v; return v; }
+function px(x,y,c){
+  x = x|0; y = y|0;
+  if (x<0 || y<0 || x>=LW || y>=LH) return;
+  var r = rgb(c), i = (y*LW+x)*4;
+  PX[i]=r[0]; PX[i+1]=r[1]; PX[i+2]=r[2]; PX[i+3]=255;
+}
+function rect(x,y,w,h,c){ for(var j=0;j<h;j++) for(var i=0;i<w;i++) px(x+i,y+j,c); }
+function box(x,y,w,h,c){ rect(x+2,y,w-4,h,c); rect(x+1,y+1,w-2,h-2,c); rect(x,y+2,w,h-4,c); }
+
+/* ================= 2. letrinhas ================= */
+var G = {
+a:"..../..../.##./...#/.###/#..#/.###", b:"#.../#.../###./#..#/#..#/#..#/###.", c:"..../..../.###/#.../#.../#.../.###",
+d:"...#/...#/.###/#..#/#..#/#..#/.###", e:"..../..../.##./#..#/####/#.../.###", f:".##/#../###/#../#../#../#..",
+g:"..../..../.###/#..#/#..#/#..#/.###/...#/.##.", h:"#.../#.../###./#..#/#..#/#..#/#..#", i:"#/./#/#/#/#/#",
+j:".#/../.#/.#/.#/.#/.#/.#/#.", l:"#/#/#/#/#/#/#", m:"...../...../####./#.#.#/#.#.#/#.#.#/#.#.#", n:"..../..../###./#..#/#..#/#..#/#..#",
+o:"..../..../.##./#..#/#..#/#..#/.##.", p:"..../..../###./#..#/#..#/#..#/###./#.../#...", q:"..../..../.###/#..#/#..#/#..#/.###/...#/...#",
+r:".../.../#.#/##./#../#../#..", s:"..../..../.###/#.../.##./...#/###.", t:"#../#../###/#../#../#../.##", u:"..../..../#..#/#..#/#..#/#..#/.###",
+v:"...../...../#...#/#...#/#...#/.#.#./..#..", z:"..../..../####/...#/.##./#.../####",
+"\u0131":"././#/#/#/#/#", A:".###./#...#/#...#/#####/#...#/#...#/#...#", D:"####./#...#/#...#/#...#/#...#/#...#/####.",
+E:"####/#.../#.../###./#.../#.../####", L:"#.../#.../#.../#.../#.../#.../####", N:"#...#/##..#/##..#/#.#.#/#..##/#..##/#...#",
+O:".###./#...#/#...#/#...#/#...#/#...#/.###.", Q:".###./#...#/#...#/#...#/#.#.#/#..#./.##.#", S:".####/#..../#..../.###./....#/....#/####.",
+T:"#####/..#../..#../..#../..#../..#../..#..", V:"#...#/#...#/#...#/#...#/#...#/.#.#./..#..",
+",":"../../../../../.#/.#/#.", ".":"./././././#/#", "?":".##./#..#/...#/..#./..#./..../..#.", "!":"#/#/#/#/#/./#", ":":"././#/././#/.",
+"\u2665":"......./.##.##./#######/#######/.#####./..###../...#...",
+"\u2661":"......./.##.##./#..#..#/#.....#/.#...#./..#.#../...#...",
+" ":"../../../../../../.."
+};
+var AC = { "\u0302":[".#.","#.#"], "\u0301":["..#",".#."], "\u0300":["#..",".#."], "\u0303":[".#.#","#.#."] };
+var MAPA = {};
+function glifo(ch){
+  if (MAPA[ch]) return MAPA[ch];
+  var dd = ch.normalize("NFD");
+  var bruto = G[dd[0]]; if (bruto === undefined) bruto = G["?"];
+  var g = bruto.split("/"), ac = AC[dd[1]], pts = [], w = g[0].length;
+  for (var y=0;y<g.length;y++){ var r=g[y].split(""); for(var x=0;x<r.length;x++) if(r[x]==="#") pts.push([x,y]); }
+  if (ac) for (var y2=0;y2<ac.length;y2++){ var r2=ac[y2].split(""); for(var x2=0;x2<r2.length;x2++) if(r2[x2]==="#") pts.push([x2, y2-(/[A-Z]/.test(dd[0])?3:1)]); }
+  if (dd[1] === "\u0327"){ pts.push([2,7]); pts.push([1,8]); pts.push([2,8]); }
+  MAPA[ch] = { w: w, pts: pts };
+  return MAPA[ch];
+}
+function larg(s,k){
+  k = k||1; var t=0;
+  for (var i=0;i<s.length;i++) t += (glifo(s[i]).w+1)*k;
+  return t-k;
+}
+function texto(s, cx, y, cor, k, borda){
+  k = k||1;
+  var ex = borda?2:0;
+  var x0 = Math.round(cx - (larg(s,k)+ex*(s.length-1))/2);
+  function passa(cor2, ox, oy){
+    var x = x0;
+    for (var i=0;i<s.length;i++){
+      var ch = s[i], g = glifo(ch);
+      var cc = (!borda && ch === "\u2665" && cor !== "#fffdfa") ? "#e0344f" : cor2;
+      for (var p=0;p<g.pts.length;p++){
+        var a=g.pts[p][0], b=g.pts[p][1];
+        rect(x+a*k+ox, y+b*k+oy - (borda && ch==="i" && b===0 ? 2 : 0), k, k, cc);
+      }
+      x += (g.w+1)*k + ex;
+    }
+  }
+  if (borda){ var A=[[-1,0],[1,0],[0,-1],[0,1],[1,2],[0,2],[-1,2]]; for(var q=0;q<A.length;q++) passa(borda,A[q][0],A[q][1]); }
+  passa(cor,0,0);
+}
+function coracao(cx,cy,k,cor,brilho,borda){
+  var pts = glifo("\u2665").pts;
+  function d(cor2,ox,oy){
+    for (var i=0;i<pts.length;i++)
+      rect(Math.round(cx+(pts[i][0]-3.5)*k)+ox, Math.round(cy+(pts[i][1]-4)*k)+oy, Math.ceil(k), Math.ceil(k), cor2);
+  }
+  if (borda){ var A=[[-1,0],[1,0],[0,-1],[0,1]]; for(var q=0;q<A.length;q++) d(borda,A[q][0],A[q][1]); }
+  d(cor,0,0);
+  if (brilho) rect(Math.round(cx-2.5*k), Math.round(cy-2*k), Math.ceil(k), Math.ceil(k), "#ffe9ee");
+}
+
+/* ================= 3. o passarinho ================= */
+function peca(P, lx, ly, R, teste, cor, borda){
+  if (borda === undefined) borda = "#4a2436";
+  var c = Math.cos(P.r), s = Math.sin(P.r), ax = P.s*P.sx, ay = P.s*P.sy;
+  var X = P.x + c*lx*ax - s*ly*ay, Y = P.y + s*lx*ax + c*ly*ay;
+  var q = Math.ceil(R*Math.max(ax,ay)) + 2;
+  var x0 = Math.floor(X)-q, y0 = Math.floor(Y)-q, n = 2*q+2;
+  var m = new Uint8Array(n*n), PP = [];
+  for (var j=1;j<n-1;j++) for (var i=1;i<n-1;i++){
+    var u = x0+i+.5-X, v = y0+j+.5-Y;
+    var dx = (c*u+s*v)/ax, dy = (-s*u+c*v)/ay;
+    if (teste(dx,dy)){ m[j*n+i]=1; PP.push(i,j,dx,dy); }
+  }
+  if (borda) for (var j2=1;j2<n-1;j2++) for (var i2=1;i2<n-1;i2++){
+    var k2 = j2*n+i2;
+    if (!m[k2] && (m[k2-1]||m[k2+1]||m[k2-n]||m[k2+n])) px(x0+i2,y0+j2,borda);
+  }
+  for (var k3=0;k3<PP.length;k3+=4){
+    var cc = (typeof cor === "function") ? cor(PP[k3+2],PP[k3+3]) : cor;
+    px(x0+PP[k3], y0+PP[k3+1], cc);
+  }
+}
+function el(rx,ry,a){
+  a = a||0; var c=Math.cos(a), s=Math.sin(a);
+  return function(x,y){ var u=(c*x+s*y)/rx, v=(-s*x+c*y)/ry; return u*u+v*v<=1; };
+}
+function estrelaT(R,a,ach){
+  return function(x,y){
+    x /= ach;
+    var r = Math.hypot(x,y), t = 2*Math.PI/5;
+    var g = Math.atan2(x,-y)-a;
+    g = Math.abs(((g%t)+t*1.5)%t - t/2);
+    var k = R*.6, X = r*Math.cos(g), Y = r*Math.sin(g);
+    var p2 = k*Math.cos(t/2), q2 = k*Math.sin(t/2);
+    return (R-X)*q2 - Y*(R-p2) >= 0;
+  };
+}
+function passarinho(x,y,p){
+  var s = p.s||1, e = p.estica||0;
+  var B3 = { x:x, y:y-(p.pulo||0)*s-e*24*s, r:p.incl||0, s:s, sx:1-e*.8, sy:1+e };
+  var th = p.giro||0;
+  function S(a){ return Math.sin(a+th); }
+  function C(a){ return Math.cos(a+th); }
+  var F = [];
+  function add(z,f){ F.push([z,f]); }
+
+  (function(){
+    var st = S(Math.PI), rx = (st>=0?1:-1)*Math.sqrt(Math.abs(st));
+    var O = [[-5,"#d98fa3"],[0,"#efb3c0"]];
+    for (var i=0;i<2;i++){ var o=O[i][0];
+      peca(B3, rx*33, 9+o*.8, 14, el(13,4.5,-rx*(.45-o*.06)+(1-Math.abs(rx))*1.57), O[i][1]);
+    }
+  })();
+  (function(){
+    var P2 = [-.4,.4];
+    for (var i=0;i<2;i++){ var f=P2[i], X=24*S(f), O=[-3,0,3];
+      for (var j=0;j<3;j++) peca(B3, X+O[j]+2*S(0), 27, 3, el(1.6,2.6), "#f29a5c");
+    }
+  })();
+  peca(B3, 0, 0, 31, function(a,b){
+    return el(30,26.5)(a,b) || el(4,3,.6)(a-2,b+27) || el(3,2.5)(a+3,b+26.5);
+  }, function(a,b){
+    var u=(a+3)/29, v=(b+4)/25, d=u*u+v*v;
+    return d>1.08 ? "#f1ccd3" : d>0.9 ? "#fbe6e6" : "#fffdfa";
+  });
+  (function(){
+    var AS = [[-1,p.asaE||0],[1,p.asaD||0]];
+    for (var i=0;i<2;i++){
+      (function(lado,ab){
+        var f = lado*1.3, z = C(f);
+        add(z > -.35 ? 12+z : -12, function(){
+          var X = 29*S(f), dir = X>=0?1:-1, a = dir*(-.35-ab*2.2);
+          var cx = X-Math.sin(a)*9, cy = -1+Math.cos(a)*9;
+          peca(B3, cx, cy, 14, el(6.5,11.5,a), function(u,v){
+            var w = -Math.sin(a)*u+Math.cos(a)*v;
+            return w>6 ? "#d98fa3" : w>2 ? "#efb3c0" : "#f9d5da";
+          });
+        });
+      })(AS[i][0], AS[i][1]);
+    }
+  })();
+  (function(){
+    var BC = [-.85,.85];
+    for (var i=0;i<2;i++) (function(f){
+      var X = 28*S(f), z = C(f);
+      if (z > .12) add(8+z, function(){ peca(B3, X, 1, 5, el(4.6*Math.max(.45,z),2.8), "#ffa9b8", null); });
+    })(BC[i]);
+  })();
+  (function(){
+    var OL = [-.47,.47];
+    for (var i=0;i<2;i++) (function(f, idx){
+      var X = 29*S(f), z = C(f);
+      if (z <= .12) return;
+      add(8+z, function(){
+        var k = Math.max(.45,z);
+        var fecha = (p.olho===1) || (p.olho===2 && idx===1);
+        if (fecha) peca(B3, X, -6, 5, function(a,b){ var r=Math.hypot(a,b-1.5); return r<4.3 && r>2.7 && b<1; }, "#4a2436", null);
+        else {
+          peca(B3, X, -6, 5, el(3.1*k+.4,4.1), "#33192a", null);
+          peca(B3, X-.9, -7.7, 2, el(1.15,1.15), "#ffffff", null);
+          peca(B3, X+1, -4.2, 1, el(.7,.7), "#b98aa0", null);
+        }
+      });
+    })(OL[i], i);
+  })();
+  var zb = C(0), bico = p.bico||0;
+  add(zb > -.1 ? 11 : -11, function(){
+    peca(B3, 31*S(0), 0, 6, el(3.4-bico*.5+Math.abs(S(0))*2, 2.4+bico*1.2), "#f6a04d");
+    if (bico > .4) peca(B3, 31*S(0), .3, 2, el(1.2,1.2), "#c4553a", null);
+  });
+  if (!p.semEstrela) add(zb > -.2 ? 11.5 : -11.5, function(){
+    var X = 25*S(0), ach = Math.max(.5, Math.abs(zb));
+    peca(B3, X, 15, 15, estrelaT(14, p.estrela||0, ach), function(a,b){
+      return b>5 ? "#f2b531" : (a<-1 && b<-1) ? "#fff0a0" : "#ffd658";
+    }, "#a8662a");
+    var O = [-3,3];
+    for (var i=0;i<2;i++) peca(B3, X+O[i]*ach, 14, 2, el(1,1.5), "#8a4a24", null);
+  });
+  if (!p.semEstrela) (function(){
+    var MP = [[-.62,p.asaE||0],[.62,p.asaD||0]];
+    for (var i=0;i<2;i++){
+      if (MP[i][1] < .15 && C(MP[i][0]) > .1) peca(B3, 28*S(MP[i][0]), 15, 7, el(6,4, MP[i][0]<0?.3:-.3), "#f9d5da");
+    }
+  })();
+  add(19, function(){
+    var X = 15*S(.7), Y = -22, L = Math.max(.6, Math.abs(C(.2)));
+    var DD = [-1,1];
+    for (var i=0;i<2;i++){
+      var d = DD[i];
+      peca(B3, X+d*7*L, Y, 9, function(a,b){ a*=d; return a>-6*L && a<5*L && Math.abs(b) < 3+(a/L+6)*.42; },
+        function(a,b){ return b<-2 ? "#ff93ac" : (b>3 ? "#c93f68" : "#f0668a"); }, "#7a1f3e");
+    }
+    peca(B3, X, Y, 4, el(2.8,3.2), "#ff7d9b", "#7a1f3e");
+  });
+  F.sort(function(a,b){ return a[0]-b[0]; });
+  for (var i=0;i<F.length;i++) F[i][1]();
+}
+
+/* ================= 4. vida ================= */
+function sv(v){ v = Math.max(0,Math.min(1,v)); return v*v*(3-2*v); }
+function seg(t,a,b){ return Math.max(0,Math.min(1,(t-a)/(b-a))); }
+function ida(t,a,b){ var v = seg(t,a,b); return sv(v*4)*sv((1-v)*4); }
+function parado(t){
+  var c = t % 19;
+  var o = { incl: Math.sin(t*1.9)*.09, giro: .12+Math.sin(t*.95)*.2, estica: Math.sin(t*3.8)*.018,
+            estrela: Math.sin(t*1.9+1)*.14, olho:0, asaE:0, asaD:0, pulo:0 };
+  if (t%3.1 < .15 || (t%7.7 > 4 && t%7.7 < 4.13)) o.olho = 1;
+  o.giro += ida(c,2,4.2)*-1 + ida(c,4.4,6.4)*1.0;
+  if (c>7 && c<9.4){ o.asaD = ida(c,7,9.4)*(.8+.2*Math.sin(t*15)); if (c>7.8 && c<8.9) o.olho = 2; }
+  var A = [10,10.7];
+  for (var i=0;i<2;i++){ var a=A[i];
+    if (c>a && c<a+.7){ var v=(c-a)/.7;
+      o.pulo = Math.sin(v*Math.PI)*15;
+      o.estica = (v<.12||v>.9) ? -.12 : .06;
+      o.asaE = o.asaD = .45+.4*Math.sin(t*32); o.olho = 1;
+    }
+  }
+  if (c>12.6 && c<14.2){ var w=sv((c-12.6)/1.6); o.giro += w*Math.PI*2; o.pulo = Math.sin(w*Math.PI)*8; }
+  if (c>15.5 && c<17.5){ o.incl += ida(c,15.5,17.5)*.25; o.olho = 1; }
+  return o;
+}
+var DUR = 5;
+function beijo(k){
+  var o = parado(0);
+  o.olho = 1; o.incl = 0; o.giro = .12; o.estica = 0; o.s = 1; o.dy = 0; o.bico = 0;
+  if (k < .3) o.estica = -.15*sv(k/.3);
+  else if (k < 1.3){
+    var v = k-.3;
+    o.pulo = Math.sin(v*Math.PI)*26; o.giro += sv(v)*Math.PI*2;
+    o.asaE = o.asaD = .5+.4*Math.sin(k*34); o.estica = .06;
+  } else if (k < 4.5){
+    var v2 = sv(seg(k,1.45,2.4)) - sv(seg(k,3.6,4.4));
+    o.s = 1+v2*1.45; o.dy = v2*18; o.giro = .12*(1-v2);
+    o.asaE = o.asaD = v2*(.55+.3*Math.sin(k*26));
+    o.bico = sv(seg(k,2.1,2.5)) - sv(seg(k,3.2,3.6));
+    var m = ida(k,2.55,2.95); o.s += m*.4; o.estica = -.1*m;
+  } else o.olho = 2;
+  return o;
+}
+
+/* ================= 5. cenário e papel ================= */
+function rnd(i){ var v = Math.sin(i*127.1+3)*43758.5; return v-Math.floor(v); }
+function limpa(){
+  rect(0,0,LW,LH,"#fff4ee");
+  rect(0,Math.round(LH*.55),LW,LH,"#ffefec");
+  rect(0,Math.round(LH*.8),LW,LH,"#ffe8e9");
+  for(var x=0;x<LW;x+=2){ px(x,Math.round(LH*.55)-1,"#ffefec"); px(x,Math.round(LH*.8)-1,"#ffe8e9"); }
+}
+function nuvem(x,y,k){
+  x = Math.round(x);
+  var N = [[0,0,7],[9,-4,9],[20,-1,8],[28,2,5]];
+  for (var n=0;n<4;n++){ var a=N[n][0], b=N[n][1], r=N[n][2];
+    for (var j=-r;j<=r;j++) for (var i=-r;i<=r;i++)
+      if (i*i+j*j <= r*r && b+j < 5) px(x+(a+i)*k, y+(b+j), (b+j)>2 ? "#ffd9e0" : "#ffffff");
+  }
+}
+function flor(x,y,r,a){
+  for (var i=0;i<5;i++){
+    var g = a+i*1.2566, X = x+Math.cos(g)*r, Y = y+Math.sin(g)*r;
+    for (var j=-r;j<=r;j++) for (var k=-r;k<=r;k++)
+      if (k*k+j*j <= r*r*.8) px(Math.round(X)+k, Math.round(Y)+j, j>0 ? "#ff9db4" : "#ffc4d1");
+  }
+  rect(Math.round(x)-1, Math.round(y)-1, 2, 2, "#e0486f");
+}
+function galho(dir,t){
+  var bx = dir>0 ? 10 : LW-11;
+  function pt(d){ return [bx+dir*d, 14+Math.sin(d*.09)*5+d*.1+Math.sin(t*.9+dir)*d*.055]; }
+  for (var d=0;d<52;d++){ var p = pt(d); rect(p[0], Math.round(p[1]), 1, d<25?3:2, "#8a5560"); }
+  for (var d2=0;d2<30;d2++){
+    var y = 16+d2, x = bx+dir*(3+Math.sin(d2*.15)*4+Math.sin(t*.8)*d2*.06);
+    rect(x,y,2,1,"#8a5560");
+    if (d2%11 === 9) flor(x,y,3,d2+Math.sin(t)*.15);
+  }
+  var DD = [6,17,28,39,50];
+  for (var i=0;i<5;i++){ var q = pt(DD[i]); flor(q[0], q[1]+(i%2?4:-1), i%2?3:4, i+Math.sin(t*.9+i)*.15); }
+}
+function petalas(t,a,b){
+  for (var i=a;i<b;i++){
+    var v = 9+rnd(i)*11, y = (rnd(i+50)*LH + t*v) % (LH+10) - 5;
+    var x = 12 + ((rnd(i+90)*156 + t*3 + Math.sin(t*.8+i)*12) % 156 + 156) % 156;
+    var q = Math.floor(t*2.2+i)%4, c = i%3 ? "#ffb0c2" : "#ff8fa9";
+    if (q===0) rect(x,y,4,2,c);
+    else if (q===1){ rect(x,y,2,2,c); rect(x+1,y+1,2,2,c); }
+    else if (q===2) rect(x,y,2,4,c);
+    else { rect(x+1,y,2,2,c); rect(x,y+1,2,2,c); }
+  }
+}
+function brilhos(t){
+  for (var i=0;i<11;i++){
+    var x = 18+rnd(i+7)*144, y = 50+rnd(i+31)*(LH-90), q = Math.sin(t*1.6+i*2);
+    if (q < 0) continue;
+    var c = i%2 ? "#ffd978" : "#ffc0ce";
+    px(x,y,c);
+    if (q>.45){ px(x+1,y,c); px(x-1,y,c); px(x,y+1,c); px(x,y-1,c); }
+    if (q>.85){ px(x+2,y,c); px(x-2,y,c); px(x,y+2,c); px(x,y-2,c); }
+  }
+}
+function moldura(t){
+  function anel(m,g,c){ rect(m,m,LW-2*m,g,c); rect(m,LH-m-g,LW-2*m,g,c); rect(m,m,g,LH-2*m,c); rect(LW-m-g,m,g,LH-2*m,c); }
+  anel(0,4,"#ffe3e6"); anel(4,3,"#f0668a"); anel(7,1,"#fff6f2"); anel(8,1,"#ffb3c4");
+  var k = 1.7 + (Math.sin(t*2.4) > .6 ? .3 : 0);
+  var CC = [[8,8],[LW-8,8],[8,LH-8],[LW-8,LH-8]];
+  for (var i=0;i<4;i++) coracao(CC[i][0], CC[i][1], k, "#e8476f", true, "#fff6f2");
+  var T2 = { x:LW/2, y:LH-9, r:Math.sin(t*1.4)*.05, s:1, sx:1, sy:1 }, DD = [-1,1];
+  for (var j=0;j<2;j++) (function(d){
+    peca(T2, d*11, 0, 14, function(a,b){ a*=d; return a>-9 && a<7 && Math.abs(b) < 3+(a+9)*.3; },
+      function(a,b){ return b<-3 ? "#ff93ac" : "#f0668a"; }, "#7a1f3e");
+  })(DD[j]);
+  coracao(LW/2, LH-9, 1.3, "#ffe9ee", false, "#7a1f3e");
+}
+function painel(y,h){
+  box(16,y,LW-32,h,"#ffb3c4");
+  box(17,y+1,LW-34,h-2,"#fffaf6");
+}
+function botao(linhas, y, t){
+  var h = 11*linhas.length+11, w = 0, i, j;
+  for (i=0;i<linhas.length;i++) w = Math.max(w, larg(linhas[i]));
+  w += 26;
+  var a = E.apertado>0 ? 2 : 0, x = Math.round((LW-w)/2);
+  box(x-1, y+3, w+2, h, "#7a1f3e");
+  box(x-1, y-1+a, w+2, h+1, "#7a1f3e");
+  box(x, y+a, w, h, "#cf446c");
+  rect(x+3, y+1+a, w-6, 1, "#ff9db4");
+  var lx = (t*45)%230-30;
+  for (j=2;j<h-2;j++) for (i=0;i<7;i++){ var X = lx+i-j*.5; if (X>2 && X<w-3) px(x+X, y+j+a, "#de6386"); }
+  for (i=0;i<linhas.length;i++) texto(linhas[i], LW/2, y+7+i*11+a, "#fffdfa");
+  E.botao = { x:x, y:y, w:w, h:h+3, txt:linhas.join(" ") };
+}
+
+/* ================= 6. o dia e as frases ================= */
+var FRASES = [[1, "Espero que seu dia seja t\u00e3o bonito quanto a luz que voc\u00ea traz pra vida das pessoas. Nunca esquece o quanto voc\u00ea \u00e9 especial, viu?", ["Espero que seu dia seja", "t\u00e3o bonito quanto a luz", "que voc\u00ea traz pra vida das", "pessoas. Nunca esquece o", "quanto voc\u00ea \u00e9 especial,", "viu?"]], [2, "Ei, voc\u00ea! Passando pra lembrar que n\u00e3o precisa ter um dia perfeito pra merecer coisas bonitas. Voc\u00ea merece carinho at\u00e9 nos dias mais dif\u00edceis.", ["Ei, voc\u00ea! Passando pra", "lembrar que n\u00e3o precisa", "ter um dia perfeito pra", "merecer coisas bonitas.", "Voc\u00ea merece carinho at\u00e9", "nos dias mais dif\u00edceis."]], [3, "Espero que hoje voc\u00ea encontre motivos pra sorrir, mesmo que sejam pequenininhos. \u00c0s vezes, s\u00e3o eles que fazem toda a diferen\u00e7a.", ["Espero que hoje voc\u00ea", "encontre motivos pra", "sorrir, mesmo que sejam", "pequenininhos. \u00c0s vezes,", "s\u00e3o eles que fazem toda a", "diferen\u00e7a."]], [4, "Nunca duvide da import\u00e2ncia que voc\u00ea tem. Talvez voc\u00ea nem perceba, mas seu jeitinho consegue tornar os dias de algu\u00e9m muito melhores.", ["Nunca duvide da", "import\u00e2ncia que voc\u00ea tem.", "Talvez voc\u00ea nem perceba,", "mas seu jeitinho consegue", "tornar os dias de algu\u00e9m", "muito melhores."]], [5, "Que hoje seu cora\u00e7\u00e3o fique tranquilo e sua cabe\u00e7a encontre um pouquinho de paz. Voc\u00ea merece descansar de tudo que te preocupa.", ["Que hoje seu cora\u00e7\u00e3o fique", "tranquilo e sua cabe\u00e7a", "encontre um pouquinho de", "paz. Voc\u00ea merece descansar", "de tudo que te preocupa."]], [6, "S\u00f3 queria te lembrar que gosto muito de voc\u00ea, viu? E n\u00e3o precisa fazer absolutamente nada pra merecer esse carinho.", ["S\u00f3 queria te lembrar que", "gosto muito de voc\u00ea, viu?", "E n\u00e3o precisa fazer", "absolutamente nada pra", "merecer esse carinho."]], [7, "Espero que voc\u00ea nunca perca essa sua ess\u00eancia. Seu jeito de ser tem um valor enorme, mesmo quando o mundo tenta fazer voc\u00ea pensar diferente.", ["Espero que voc\u00ea nunca", "perca essa sua ess\u00eancia.", "Seu jeito de ser tem um", "valor enorme, mesmo quando", "o mundo tenta fazer voc\u00ea", "pensar diferente."]], [8, "Se hoje as coisas n\u00e3o sa\u00edrem como voc\u00ea esperava, tudo bem. Um dia complicado n\u00e3o significa uma vida complicada.", ["Se hoje as coisas n\u00e3o", "sa\u00edrem como voc\u00ea esperava,", "tudo bem. Um dia", "complicado n\u00e3o significa", "uma vida complicada."]], [9, "Queria que voc\u00ea conseguisse enxergar o quanto \u00e9 querida. \u00c0s vezes a gente esquece de perceber o carinho que existe ao nosso redor.", ["Queria que voc\u00ea", "conseguisse enxergar o", "quanto \u00e9 querida. \u00c0s vezes", "a gente esquece de", "perceber o carinho que", "existe ao nosso redor."]], [10, "Que nunca faltem motivos pra voc\u00ea sorrir, pessoas que te respeitem e momentos que fa\u00e7am seu cora\u00e7\u00e3o ficar quentinho.", ["Que nunca faltem motivos", "pra voc\u00ea sorrir, pessoas", "que te respeitem e", "momentos que fa\u00e7am seu", "cora\u00e7\u00e3o ficar quentinho."]], [11, "Voc\u00ea n\u00e3o precisa ser forte o tempo inteiro, t\u00e1? Tamb\u00e9m pode ter dias de cansa\u00e7o, de sil\u00eancio e de simplesmente n\u00e3o querer fazer nada.", ["Voc\u00ea n\u00e3o precisa ser forte", "o tempo inteiro, t\u00e1?", "Tamb\u00e9m pode ter dias de", "cansa\u00e7o, de sil\u00eancio e de", "simplesmente n\u00e3o querer", "fazer nada."]], [12, "Gosto de conhecer cada pedacinho do seu jeito, at\u00e9 aquelas coisinhas que voc\u00ea considera bobas. Tudo isso faz parte de quem voc\u00ea \u00e9.", ["Gosto de conhecer cada", "pedacinho do seu jeito,", "at\u00e9 aquelas coisinhas que", "voc\u00ea considera bobas. Tudo", "isso faz parte de quem", "voc\u00ea \u00e9."]], [13, "Espero que hoje aconte\u00e7a alguma coisinha inesperada que te fa\u00e7a sorrir de verdade. Voc\u00ea merece surpresas boas.", ["Espero que hoje aconte\u00e7a", "alguma coisinha inesperada", "que te fa\u00e7a sorrir de", "verdade. Voc\u00ea merece", "surpresas boas."]], [14, "N\u00e3o deixa a opini\u00e3o de quem n\u00e3o conhece sua hist\u00f3ria definir o valor que voc\u00ea tem. Sua ess\u00eancia n\u00e3o precisa da aprova\u00e7\u00e3o de ningu\u00e9m.", ["N\u00e3o deixa a opini\u00e3o de", "quem n\u00e3o conhece sua", "hist\u00f3ria definir o valor", "que voc\u00ea tem. Sua ess\u00eancia", "n\u00e3o precisa da aprova\u00e7\u00e3o", "de ningu\u00e9m."]], [15, "Se pudesse te desejar uma coisa hoje, seria tranquilidade. Daquelas que fazem a gente respirar fundo e sentir que est\u00e1 tudo bem.", ["Se pudesse te desejar uma", "coisa hoje, seria", "tranquilidade. Daquelas", "que fazem a gente respirar", "fundo e sentir que est\u00e1", "tudo bem."]], [16, "Nunca se cobre por n\u00e3o conseguir resolver tudo de uma vez. Voc\u00ea tamb\u00e9m merece paci\u00eancia, principalmente de si mesma.", ["Nunca se cobre por n\u00e3o", "conseguir resolver tudo de", "uma vez. Voc\u00ea tamb\u00e9m", "merece paci\u00eancia,", "principalmente de si", "mesma."]], [17, "Tem pessoas que chegam e deixam os dias mais interessantes. Voc\u00ea \u00e9 uma dessas pessoas pra mim.", ["Tem pessoas que chegam e", "deixam os dias mais", "interessantes. Voc\u00ea \u00e9 uma", "dessas pessoas pra mim."]], [18, "Que voc\u00ea tenha coragem pra continuar tentando, mesmo quando as coisas parecerem dif\u00edceis. Seu esfor\u00e7o tamb\u00e9m merece reconhecimento.", ["Que voc\u00ea tenha coragem pra", "continuar tentando, mesmo", "quando as coisas parecerem", "dif\u00edceis. Seu esfor\u00e7o", "tamb\u00e9m merece", "reconhecimento."]], [19, "Espero que voc\u00ea tenha um dia leve, com boas conversas, risadas sinceras e nenhuma preocupa\u00e7\u00e3o desnecess\u00e1ria.", ["Espero que voc\u00ea tenha um", "dia leve, com boas", "conversas, risadas", "sinceras e nenhuma", "preocupa\u00e7\u00e3o desnecess\u00e1ria."]], [20, "N\u00e3o esquece que voc\u00ea \u00e9 muito mais do que seus dias ruins, seus erros ou aquilo que outras pessoas dizem sobre voc\u00ea.", ["N\u00e3o esquece que voc\u00ea \u00e9", "muito mais do que seus", "dias ruins, seus erros ou", "aquilo que outras pessoas", "dizem sobre voc\u00ea."]], [21, "Queria te lembrar que sua felicidade importa. N\u00e3o deixe de cuidar de voc\u00ea enquanto tenta cuidar de todo mundo.", ["Queria te lembrar que sua", "felicidade importa. N\u00e3o", "deixe de cuidar de voc\u00ea", "enquanto tenta cuidar de", "todo mundo."]], [22, "Que hoje voc\u00ea receba pelo menos um pouquinho de todo o carinho que merece. E olha que n\u00e3o \u00e9 pouca coisa KKKKK.", ["Que hoje voc\u00ea receba pelo", "menos um pouquinho de todo", "o carinho que merece. E", "olha que n\u00e3o \u00e9 pouca coisa", "KKKKK."]], [23, "Voc\u00ea tem todo o direito de mudar, crescer e descobrir novas vers\u00f5es de si mesma. N\u00e3o precisa permanecer igual pra agradar ningu\u00e9m.", ["Voc\u00ea tem todo o direito de", "mudar, crescer e descobrir", "novas vers\u00f5es de si mesma.", "N\u00e3o precisa permanecer", "igual pra agradar ningu\u00e9m."]], [24, "Espero que nunca falte algu\u00e9m disposto a ouvir suas hist\u00f3rias, at\u00e9 aquelas que come\u00e7am sem sentido e terminam em KKKKKKK.", ["Espero que nunca falte", "algu\u00e9m disposto a ouvir", "suas hist\u00f3rias, at\u00e9", "aquelas que come\u00e7am sem", "sentido e terminam em", "KKKKKKK."]], [25, "Se o mundo estiver pesado hoje, vai com calma. Voc\u00ea n\u00e3o precisa carregar tudo de uma vez.", ["Se o mundo estiver pesado", "hoje, vai com calma. Voc\u00ea", "n\u00e3o precisa carregar tudo", "de uma vez."]], [26, "Gosto muito da sua companhia, das nossas conversas e at\u00e9 das pequenas coisas que talvez voc\u00ea nem imagine que eu perceba.", ["Gosto muito da sua", "companhia, das nossas", "conversas e at\u00e9 das", "pequenas coisas que talvez", "voc\u00ea nem imagine que eu", "perceba."]], [27, "Que voc\u00ea consiga olhar pro futuro com esperan\u00e7a, sem precisar ter todas as respostas agora.", ["Que voc\u00ea consiga olhar pro", "futuro com esperan\u00e7a, sem", "precisar ter todas as", "respostas agora."]], [28, "Voc\u00ea merece amizades sinceras, carinho sem cobran\u00e7a e pessoas que respeitem seu jeito de ser.", ["Voc\u00ea merece amizades", "sinceras, carinho sem", "cobran\u00e7a e pessoas que", "respeitem seu jeito de", "ser."]], [29, "Nunca pense que precisa diminuir sua personalidade pra caber na vida de algu\u00e9m. Quem gosta de voc\u00ea precisa respeitar quem voc\u00ea \u00e9.", ["Nunca pense que precisa", "diminuir sua personalidade", "pra caber na vida de", "algu\u00e9m. Quem gosta de voc\u00ea", "precisa respeitar quem", "voc\u00ea \u00e9."]], [30, "Que seu dia termine com a sensa\u00e7\u00e3o de que, apesar de tudo, ainda existem coisas boas esperando por voc\u00ea.", ["Que seu dia termine com a", "sensa\u00e7\u00e3o de que, apesar de", "tudo, ainda existem coisas", "boas esperando por voc\u00ea."]], [31, "Janeiro est\u00e1 terminando, mas meu carinho por voc\u00ea n\u00e3o depende de calend\u00e1rio. Espero continuar tendo a oportunidade de te ver feliz.", ["Janeiro est\u00e1 terminando,", "mas meu carinho por voc\u00ea", "n\u00e3o depende de calend\u00e1rio.", "Espero continuar tendo a", "oportunidade de te ver", "feliz."]], [32, "Ei, Nan\u00e1, espero que voc\u00ea nunca esque\u00e7a que merece ser tratada com delicadeza, respeito e muito carinho.", ["Ei, Nan\u00e1, espero que voc\u00ea", "nunca esque\u00e7a que merece", "ser tratada com", "delicadeza, respeito e", "muito carinho."]], [33, "N\u00e3o tenha medo de ser voc\u00ea mesma. Seu jeito n\u00e3o precisa ser entendido por todo mundo pra ser especial.", ["N\u00e3o tenha medo de ser voc\u00ea", "mesma. Seu jeito n\u00e3o", "precisa ser entendido por", "todo mundo pra ser", "especial."]], [34, "Queria que hoje voc\u00ea encontrasse um motivo pra rir at\u00e9 a barriga doer KKKKKKK. Voc\u00ea merece esses momentos.", ["Queria que hoje voc\u00ea", "encontrasse um motivo pra", "rir at\u00e9 a barriga doer", "KKKKKKK. Voc\u00ea merece esses", "momentos."]], [35, "Mesmo quando voc\u00ea n\u00e3o estiver se sentindo t\u00e3o bem, continua sendo algu\u00e9m muito importante e merecedora de carinho.", ["Mesmo quando voc\u00ea n\u00e3o", "estiver se sentindo t\u00e3o", "bem, continua sendo algu\u00e9m", "muito importante e", "merecedora de carinho."]], [36, "N\u00e3o precisa transformar todos os dias em grandes conquistas. \u00c0s vezes, simplesmente continuar j\u00e1 \u00e9 muita coisa.", ["N\u00e3o precisa transformar", "todos os dias em grandes", "conquistas. \u00c0s vezes,", "simplesmente continuar j\u00e1", "\u00e9 muita coisa."]], [37, "Espero que voc\u00ea encontre pessoas que escutem suas palavras, mas tamb\u00e9m percebam quando voc\u00ea precisa de um pouquinho de cuidado.", ["Espero que voc\u00ea encontre", "pessoas que escutem suas", "palavras, mas tamb\u00e9m", "percebam quando voc\u00ea", "precisa de um pouquinho de", "cuidado."]], [38, "Voc\u00ea n\u00e3o \u00e9 obrigada a agradar todo mundo. Sua paz tamb\u00e9m precisa entrar nas suas prioridades.", ["Voc\u00ea n\u00e3o \u00e9 obrigada a", "agradar todo mundo. Sua", "paz tamb\u00e9m precisa entrar", "nas suas prioridades."]], [39, "Gosto de como cada conversa nossa pode come\u00e7ar falando de uma coisa e terminar em outra completamente aleat\u00f3ria KKKKK.", ["Gosto de como cada", "conversa nossa pode", "come\u00e7ar falando de uma", "coisa e terminar em outra", "completamente aleat\u00f3ria", "KKKKK."]], [40, "Que hoje voc\u00ea tenha motivos pra acreditar que coisas boas tamb\u00e9m acontecem com voc\u00ea.", ["Que hoje voc\u00ea tenha", "motivos pra acreditar que", "coisas boas tamb\u00e9m", "acontecem com voc\u00ea."]], [41, "Se estiver cansada, descansa. N\u00e3o existe vergonha nenhuma em precisar de um tempo pra si mesma.", ["Se estiver cansada,", "descansa. N\u00e3o existe", "vergonha nenhuma em", "precisar de um tempo pra", "si mesma."]], [42, "Voc\u00ea merece algu\u00e9m que tenha paci\u00eancia pra conhecer suas fases, respeitar seus limites e compreender seus sentimentos.", ["Voc\u00ea merece algu\u00e9m que", "tenha paci\u00eancia pra", "conhecer suas fases,", "respeitar seus limites e", "compreender seus", "sentimentos."]], [43, "Nunca esque\u00e7a que sua voz merece ser ouvida. Aquilo que voc\u00ea sente tamb\u00e9m importa.", ["Nunca esque\u00e7a que sua voz", "merece ser ouvida. Aquilo", "que voc\u00ea sente tamb\u00e9m", "importa."]], [44, "Espero que voc\u00ea n\u00e3o deixe experi\u00eancias ruins convencerem voc\u00ea de que todo mundo vai te tratar da mesma maneira.", ["Espero que voc\u00ea n\u00e3o deixe", "experi\u00eancias ruins", "convencerem voc\u00ea de que", "todo mundo vai te tratar", "da mesma maneira."]], [45, "Seu sorriso \u00e9 uma das coisas que eu espero que a vida preserve. Que voc\u00ea tenha muitos motivos sinceros pra sorrir.", ["Seu sorriso \u00e9 uma das", "coisas que eu espero que a", "vida preserve. Que voc\u00ea", "tenha muitos motivos", "sinceros pra sorrir."]], [46, "N\u00e3o se compare com outras pessoas. Cada um tem sua hist\u00f3ria, seu tempo e suas pr\u00f3prias conquistas.", ["N\u00e3o se compare com outras", "pessoas. Cada um tem sua", "hist\u00f3ria, seu tempo e suas", "pr\u00f3prias conquistas."]], [47, "Queria poder te lembrar todos os dias que voc\u00ea n\u00e3o precisa ser perfeita pra ser algu\u00e9m incr\u00edvel.", ["Queria poder te lembrar", "todos os dias que voc\u00ea n\u00e3o", "precisa ser perfeita pra", "ser algu\u00e9m incr\u00edvel."]], [48, "Que hoje voc\u00ea consiga deixar um pouquinho de lado aquilo que n\u00e3o pode controlar e aproveite o que est\u00e1 acontecendo agora.", ["Que hoje voc\u00ea consiga", "deixar um pouquinho de", "lado aquilo que n\u00e3o pode", "controlar e aproveite o", "que est\u00e1 acontecendo", "agora."]], [49, "Tem coisas que n\u00e3o precisam de explica\u00e7\u00e3o. \u00c0s vezes, s\u00f3 quero que voc\u00ea saiba que gosto muito de ter voc\u00ea na minha vida.", ["Tem coisas que n\u00e3o", "precisam de explica\u00e7\u00e3o. \u00c0s", "vezes, s\u00f3 quero que voc\u00ea", "saiba que gosto muito de", "ter voc\u00ea na minha vida."]], [50, "Espero que nunca faltem motivos pra voc\u00ea acreditar em si mesma, principalmente nos momentos em que duvidar da pr\u00f3pria capacidade.", ["Espero que nunca faltem", "motivos pra voc\u00ea acreditar", "em si mesma,", "principalmente nos", "momentos em que duvidar da", "pr\u00f3pria capacidade."]], [51, "Voc\u00ea pode recome\u00e7ar quantas vezes precisar. Sua hist\u00f3ria n\u00e3o termina por causa de uma fase dif\u00edcil.", ["Voc\u00ea pode recome\u00e7ar", "quantas vezes precisar.", "Sua hist\u00f3ria n\u00e3o termina", "por causa de uma fase", "dif\u00edcil."]], [52, "Que seu cora\u00e7\u00e3o encontre pessoas que n\u00e3o fa\u00e7am voc\u00ea questionar constantemente se \u00e9 importante.", ["Que seu cora\u00e7\u00e3o encontre", "pessoas que n\u00e3o fa\u00e7am voc\u00ea", "questionar constantemente", "se \u00e9 importante."]], [53, "N\u00e3o guarde tudo s\u00f3 pra parecer bem. Voc\u00ea tamb\u00e9m merece ter espa\u00e7o pra falar sobre o que sente.", ["N\u00e3o guarde tudo s\u00f3 pra", "parecer bem. Voc\u00ea tamb\u00e9m", "merece ter espa\u00e7o pra", "falar sobre o que sente."]], [54, "Gosto das suas hist\u00f3rias, das suas opini\u00f5es e desse seu jeitinho que torna cada conversa diferente.", ["Gosto das suas hist\u00f3rias,", "das suas opini\u00f5es e desse", "seu jeitinho que torna", "cada conversa diferente."]], [55, "Espero que hoje voc\u00ea se permita ser feliz sem ficar pensando em tudo que pode dar errado.", ["Espero que hoje voc\u00ea se", "permita ser feliz sem", "ficar pensando em tudo que", "pode dar errado."]], [56, "Voc\u00ea merece dias tranquilos, noites de descanso e pessoas que fa\u00e7am bem \u00e0 sua vida.", ["Voc\u00ea merece dias", "tranquilos, noites de", "descanso e pessoas que", "fa\u00e7am bem \u00e0 sua vida."]], [57, "Nunca deixe que coment\u00e1rios maldosos fa\u00e7am voc\u00ea esquecer todas as qualidades que existem em voc\u00ea.", ["Nunca deixe que", "coment\u00e1rios maldosos fa\u00e7am", "voc\u00ea esquecer todas as", "qualidades que existem em", "voc\u00ea."]], [58, "Que fevereiro termine deixando lembran\u00e7as boas e motivos pra come\u00e7ar o pr\u00f3ximo m\u00eas com esperan\u00e7a.", ["Que fevereiro termine", "deixando lembran\u00e7as boas e", "motivos pra come\u00e7ar o", "pr\u00f3ximo m\u00eas com esperan\u00e7a."]], [59, "Voc\u00ea n\u00e3o precisa mudar sua personalidade pra receber amor e respeito. Ser voc\u00ea mesma j\u00e1 \u00e9 motivo suficiente pra ser valorizada.", ["Voc\u00ea n\u00e3o precisa mudar sua", "personalidade pra receber", "amor e respeito. Ser voc\u00ea", "mesma j\u00e1 \u00e9 motivo", "suficiente pra ser", "valorizada."]], [60, "Espero que voc\u00ea encontre beleza nas pequenas coisas de hoje. Um caf\u00e9, uma m\u00fasica, uma conversa ou simplesmente um momento de paz.", ["Espero que voc\u00ea encontre", "beleza nas pequenas coisas", "de hoje. Um caf\u00e9, uma", "m\u00fasica, uma conversa ou", "simplesmente um momento de", "paz."]], [61, "Queria que voc\u00ea soubesse que sua presen\u00e7a faz diferen\u00e7a. N\u00e3o precisa fazer nada extraordin\u00e1rio pra ser importante.", ["Queria que voc\u00ea soubesse", "que sua presen\u00e7a faz", "diferen\u00e7a. N\u00e3o precisa", "fazer nada extraordin\u00e1rio", "pra ser importante."]], [62, "Se algum dia voc\u00ea esquecer o quanto \u00e9 capaz, lembra de todas as vezes em que conseguiu continuar mesmo sem saber como.", ["Se algum dia voc\u00ea esquecer", "o quanto \u00e9 capaz, lembra", "de todas as vezes em que", "conseguiu continuar mesmo", "sem saber como."]], [63, "N\u00e3o tenha vergonha de sentir demais. Ter sentimentos n\u00e3o \u00e9 fraqueza, e voc\u00ea merece ser compreendida.", ["N\u00e3o tenha vergonha de", "sentir demais. Ter", "sentimentos n\u00e3o \u00e9", "fraqueza, e voc\u00ea merece", "ser compreendida."]], [64, "Que a vida seja gentil com voc\u00ea, principalmente nos dias em que voc\u00ea estiver precisando de um pouquinho mais de delicadeza.", ["Que a vida seja gentil com", "voc\u00ea, principalmente nos", "dias em que voc\u00ea estiver", "precisando de um pouquinho", "mais de delicadeza."]], [65, "Adoro quando voc\u00ea fala sobre as coisas que gosta. Nunca perca essa vontade de compartilhar aquilo que faz seus olhos brilharem.", ["Adoro quando voc\u00ea fala", "sobre as coisas que gosta.", "Nunca perca essa vontade", "de compartilhar aquilo que", "faz seus olhos brilharem."]], [66, "Voc\u00ea n\u00e3o precisa ter tudo resolvido. Ainda existe muita coisa pra descobrir, aprender e viver.", ["Voc\u00ea n\u00e3o precisa ter tudo", "resolvido. Ainda existe", "muita coisa pra descobrir,", "aprender e viver."]], [67, "Espero que hoje algu\u00e9m te fa\u00e7a sentir t\u00e3o especial quanto voc\u00ea merece se sentir.", ["Espero que hoje algu\u00e9m te", "fa\u00e7a sentir t\u00e3o especial", "quanto voc\u00ea merece se", "sentir."]], [68, "N\u00e3o deixe que seu passado roube toda a esperan\u00e7a que voc\u00ea pode ter pelo futuro.", ["N\u00e3o deixe que seu passado", "roube toda a esperan\u00e7a que", "voc\u00ea pode ter pelo futuro."]], [69, "Voc\u00ea merece ser escolhida nas pequenas atitudes, respeitada nas diferen\u00e7as e acolhida nos momentos dif\u00edceis.", ["Voc\u00ea merece ser escolhida", "nas pequenas atitudes,", "respeitada nas diferen\u00e7as", "e acolhida nos momentos", "dif\u00edceis."]], [70, "Que nunca falte coragem pra defender aquilo que voc\u00ea acredita e liberdade pra ser quem voc\u00ea realmente \u00e9.", ["Que nunca falte coragem", "pra defender aquilo que", "voc\u00ea acredita e liberdade", "pra ser quem voc\u00ea", "realmente \u00e9."]], [71, "Se hoje voc\u00ea estiver mais quietinha, tudo bem. Nem sempre precisamos transformar nossos sentimentos em palavras.", ["Se hoje voc\u00ea estiver mais", "quietinha, tudo bem. Nem", "sempre precisamos", "transformar nossos", "sentimentos em palavras."]], [72, "Uma coisa que eu gosto em voc\u00ea \u00e9 saber que existe muito mais a\u00ed dentro do que as pessoas conseguem perceber de primeira.", ["Uma coisa que eu gosto em", "voc\u00ea \u00e9 saber que existe", "muito mais a\u00ed dentro do", "que as pessoas conseguem", "perceber de primeira."]], [73, "N\u00e3o se esque\u00e7a de comemorar suas pequenas conquistas. Elas tamb\u00e9m fazem parte da sua caminhada.", ["N\u00e3o se esque\u00e7a de", "comemorar suas pequenas", "conquistas. Elas tamb\u00e9m", "fazem parte da sua", "caminhada."]], [74, "Espero que voc\u00ea nunca perca sua capacidade de se encantar com as coisas simples da vida.", ["Espero que voc\u00ea nunca", "perca sua capacidade de se", "encantar com as coisas", "simples da vida."]], [75, "Voc\u00ea merece uma vida em que n\u00e3o precise esconder suas alegrias por medo de julgamentos.", ["Voc\u00ea merece uma vida em", "que n\u00e3o precise esconder", "suas alegrias por medo de", "julgamentos."]], [76, "\u00c0s vezes, tudo que precisamos \u00e9 de algu\u00e9m que escute sem tentar julgar. Espero que voc\u00ea sempre encontre esse espa\u00e7o.", ["\u00c0s vezes, tudo que", "precisamos \u00e9 de algu\u00e9m que", "escute sem tentar julgar.", "Espero que voc\u00ea sempre", "encontre esse espa\u00e7o."]], [77, "Que hoje voc\u00ea tenha mais motivos pra agradecer do que coisas pra se preocupar.", ["Que hoje voc\u00ea tenha mais", "motivos pra agradecer do", "que coisas pra se", "preocupar."]], [78, "Seu jeito engra\u00e7ado, suas manias e suas conversas aleat\u00f3rias fazem parte de algo que eu gosto muito em voc\u00ea.", ["Seu jeito engra\u00e7ado, suas", "manias e suas conversas", "aleat\u00f3rias fazem parte de", "algo que eu gosto muito em", "voc\u00ea."]], [79, "N\u00e3o tenha pressa pra descobrir quem voc\u00ea quer ser. Aproveite o processo de se conhecer.", ["N\u00e3o tenha pressa pra", "descobrir quem voc\u00ea quer", "ser. Aproveite o processo", "de se conhecer."]], [80, "Voc\u00ea n\u00e3o precisa provar seu valor pra quem j\u00e1 decidiu n\u00e3o enxergar suas qualidades.", ["Voc\u00ea n\u00e3o precisa provar", "seu valor pra quem j\u00e1", "decidiu n\u00e3o enxergar suas", "qualidades."]], [81, "Espero que a vida te surpreenda de maneiras bonitas e que voc\u00ea nunca perca a esperan\u00e7a de viver coisas boas.", ["Espero que a vida te", "surpreenda de maneiras", "bonitas e que voc\u00ea nunca", "perca a esperan\u00e7a de viver", "coisas boas."]], [82, "Mesmo quando estiver tudo meio confuso, n\u00e3o esque\u00e7a de respirar e respeitar seu pr\u00f3prio tempo.", ["Mesmo quando estiver tudo", "meio confuso, n\u00e3o esque\u00e7a", "de respirar e respeitar", "seu pr\u00f3prio tempo."]], [83, "Quero que voc\u00ea tenha liberdade pra falar comigo sobre coisas boas, ruins, engra\u00e7adas ou completamente sem sentido.", ["Quero que voc\u00ea tenha", "liberdade pra falar comigo", "sobre coisas boas, ruins,", "engra\u00e7adas ou", "completamente sem sentido."]], [84, "Que voc\u00ea nunca aceite menos respeito do que merece, seja em uma amizade ou em qualquer outra rela\u00e7\u00e3o.", ["Que voc\u00ea nunca aceite", "menos respeito do que", "merece, seja em uma", "amizade ou em qualquer", "outra rela\u00e7\u00e3o."]], [85, "Seu valor n\u00e3o muda conforme o humor das pessoas ao seu redor. Nunca esque\u00e7a disso.", ["Seu valor n\u00e3o muda", "conforme o humor das", "pessoas ao seu redor.", "Nunca esque\u00e7a disso."]], [86, "Espero que voc\u00ea tenha um dia cheio de momentos que gostaria de guardar na mem\u00f3ria.", ["Espero que voc\u00ea tenha um", "dia cheio de momentos que", "gostaria de guardar na", "mem\u00f3ria."]], [87, "Se hoje n\u00e3o foi t\u00e3o bom, amanh\u00e3 pode ser uma nova oportunidade. N\u00e3o precisa desistir de dias melhores.", ["Se hoje n\u00e3o foi t\u00e3o bom,", "amanh\u00e3 pode ser uma nova", "oportunidade. N\u00e3o precisa", "desistir de dias melhores."]], [88, "Obrigado por ser essa pessoa cheia de particularidades. Conhecer um pouquinho mais de voc\u00ea \u00e9 algo que valorizo.", ["Obrigado por ser essa", "pessoa cheia de", "particularidades. Conhecer", "um pouquinho mais de voc\u00ea", "\u00e9 algo que valorizo."]], [89, "Que mar\u00e7o termine com seu cora\u00e7\u00e3o mais tranquilo e sua esperan\u00e7a ainda maior.", ["Que mar\u00e7o termine com seu", "cora\u00e7\u00e3o mais tranquilo e", "sua esperan\u00e7a ainda maior."]], [90, "Voc\u00ea merece descansar sem sentir culpa e sorrir sem precisar justificar sua felicidade.", ["Voc\u00ea merece descansar sem", "sentir culpa e sorrir sem", "precisar justificar sua", "felicidade."]], [91, "Espero que hoje voc\u00ea perceba que n\u00e3o est\u00e1 atrasada na vida. Cada pessoa tem seu pr\u00f3prio caminho.", ["Espero que hoje voc\u00ea", "perceba que n\u00e3o est\u00e1", "atrasada na vida. Cada", "pessoa tem seu pr\u00f3prio", "caminho."]], [92, "Se alguma coisa estiver te incomodando, n\u00e3o precisa fingir que est\u00e1 tudo perfeito. Seus sentimentos merecem aten\u00e7\u00e3o.", ["Se alguma coisa estiver te", "incomodando, n\u00e3o precisa", "fingir que est\u00e1 tudo", "perfeito. Seus sentimentos", "merecem aten\u00e7\u00e3o."]], [93, "Gosto muito de ter algu\u00e9m como voc\u00ea pra compartilhar conversas e momentos, mesmo quando estamos falando de absolutamente nada KKKKK.", ["Gosto muito de ter algu\u00e9m", "como voc\u00ea pra compartilhar", "conversas e momentos,", "mesmo quando estamos", "falando de absolutamente", "nada KKKKK."]], [94, "Que voc\u00ea encontre tranquilidade nas coisas que n\u00e3o pode mudar e coragem pra transformar aquilo que estiver ao seu alcance.", ["Que voc\u00ea encontre", "tranquilidade nas coisas", "que n\u00e3o pode mudar e", "coragem pra transformar", "aquilo que estiver ao seu", "alcance."]], [95, "Nunca deixe de lado suas vontades s\u00f3 porque algu\u00e9m n\u00e3o consegue compreender seus sonhos.", ["Nunca deixe de lado suas", "vontades s\u00f3 porque algu\u00e9m", "n\u00e3o consegue compreender", "seus sonhos."]], [96, "Voc\u00ea merece ser ouvida sem precisar repetir mil vezes que alguma coisa te machucou.", ["Voc\u00ea merece ser ouvida sem", "precisar repetir mil vezes", "que alguma coisa te", "machucou."]], [97, "Espero que hoje seja um daqueles dias em que tudo parece um pouquinho mais leve.", ["Espero que hoje seja um", "daqueles dias em que tudo", "parece um pouquinho mais", "leve."]], [98, "N\u00e3o existe problema em pedir ajuda. Voc\u00ea n\u00e3o precisa resolver tudo sozinha.", ["N\u00e3o existe problema em", "pedir ajuda. Voc\u00ea n\u00e3o", "precisa resolver tudo", "sozinha."]], [99, "Seu jeito de enxergar o mundo \u00e9 seu, e isso tem uma beleza que ningu\u00e9m precisa autorizar.", ["Seu jeito de enxergar o", "mundo \u00e9 seu, e isso tem", "uma beleza que ningu\u00e9m", "precisa autorizar."]], [100, "Cem dias de mensagens e ainda existem milhares de coisas bonitas que eu poderia te desejar.", ["Cem dias de mensagens e", "ainda existem milhares de", "coisas bonitas que eu", "poderia te desejar."]], [101, "Que voc\u00ea nunca perca a vontade de aprender, conhecer lugares, experimentar coisas novas e criar hist\u00f3rias.", ["Que voc\u00ea nunca perca a", "vontade de aprender,", "conhecer lugares,", "experimentar coisas novas", "e criar hist\u00f3rias."]], [102, "Voc\u00ea merece pessoas que celebrem suas conquistas sem transformar tudo em competi\u00e7\u00e3o.", ["Voc\u00ea merece pessoas que", "celebrem suas conquistas", "sem transformar tudo em", "competi\u00e7\u00e3o."]], [103, "Espero que nunca faltem abra\u00e7os sinceros, conversas tranquilas e momentos de felicidade na sua caminhada.", ["Espero que nunca faltem", "abra\u00e7os sinceros,", "conversas tranquilas e", "momentos de felicidade na", "sua caminhada."]], [104, "N\u00e3o se cobre por n\u00e3o estar bem todos os dias. Ser humano tamb\u00e9m \u00e9 ter fases diferentes.", ["N\u00e3o se cobre por n\u00e3o estar", "bem todos os dias. Ser", "humano tamb\u00e9m \u00e9 ter fases", "diferentes."]], [105, "Queria que voc\u00ea soubesse que pode ser engra\u00e7ada, s\u00e9ria, quieta, falante e tudo mais. Voc\u00ea n\u00e3o precisa escolher uma \u00fanica vers\u00e3o.", ["Queria que voc\u00ea soubesse", "que pode ser engra\u00e7ada,", "s\u00e9ria, quieta, falante e", "tudo mais. Voc\u00ea n\u00e3o", "precisa escolher uma \u00fanica", "vers\u00e3o."]], [106, "Que hoje voc\u00ea consiga enxergar alguma coisa boa em si mesma, mesmo que seja uma qualidade pequenininha.", ["Que hoje voc\u00ea consiga", "enxergar alguma coisa boa", "em si mesma, mesmo que", "seja uma qualidade", "pequenininha."]], [107, "N\u00e3o deixe que a falta de reconhecimento de algumas pessoas fa\u00e7a voc\u00ea esquecer seu pr\u00f3prio valor.", ["N\u00e3o deixe que a falta de", "reconhecimento de algumas", "pessoas fa\u00e7a voc\u00ea esquecer", "seu pr\u00f3prio valor."]], [108, "Espero que seus sonhos encontrem caminhos e que voc\u00ea tenha paci\u00eancia pra construir cada um deles.", ["Espero que seus sonhos", "encontrem caminhos e que", "voc\u00ea tenha paci\u00eancia pra", "construir cada um deles."]], [109, "Sua felicidade n\u00e3o precisa fazer sentido pra todo mundo. Se faz sentido pra voc\u00ea, isso j\u00e1 importa muito.", ["Sua felicidade n\u00e3o precisa", "fazer sentido pra todo", "mundo. Se faz sentido pra", "voc\u00ea, isso j\u00e1 importa", "muito."]], [110, "Que voc\u00ea nunca precise implorar por respeito, aten\u00e7\u00e3o ou considera\u00e7\u00e3o. S\u00e3o coisas que devem existir naturalmente.", ["Que voc\u00ea nunca precise", "implorar por respeito,", "aten\u00e7\u00e3o ou considera\u00e7\u00e3o.", "S\u00e3o coisas que devem", "existir naturalmente."]], [111, "Mesmo quando a gente n\u00e3o sabe exatamente o que dizer, uma presen\u00e7a sincera pode fazer muita diferen\u00e7a.", ["Mesmo quando a gente n\u00e3o", "sabe exatamente o que", "dizer, uma presen\u00e7a", "sincera pode fazer muita", "diferen\u00e7a."]], [112, "Gosto de saber das pequenas coisas do seu dia. \u00c0s vezes, s\u00e3o justamente elas que tornam nossas conversas especiais.", ["Gosto de saber das", "pequenas coisas do seu", "dia. \u00c0s vezes, s\u00e3o", "justamente elas que tornam", "nossas conversas", "especiais."]], [113, "Voc\u00ea merece se sentir segura sendo exatamente quem \u00e9.", ["Voc\u00ea merece se sentir", "segura sendo exatamente", "quem \u00e9."]], [114, "Espero que sua semana seja gentil e que voc\u00ea consiga encontrar um tempinho pra fazer algo que ama.", ["Espero que sua semana seja", "gentil e que voc\u00ea consiga", "encontrar um tempinho pra", "fazer algo que ama."]], [115, "Nunca diminua suas conquistas s\u00f3 porque algu\u00e9m conseguiu fazer algo diferente. Sua caminhada continua sendo importante.", ["Nunca diminua suas", "conquistas s\u00f3 porque", "algu\u00e9m conseguiu fazer", "algo diferente. Sua", "caminhada continua sendo", "importante."]], [116, "Que voc\u00ea tenha sabedoria pra deixar ir aquilo que s\u00f3 te traz preocupa\u00e7\u00e3o e preservar aquilo que te faz bem.", ["Que voc\u00ea tenha sabedoria", "pra deixar ir aquilo que", "s\u00f3 te traz preocupa\u00e7\u00e3o e", "preservar aquilo que te", "faz bem."]], [117, "Voc\u00ea n\u00e3o precisa carregar expectativas que nunca foram suas.", ["Voc\u00ea n\u00e3o precisa carregar", "expectativas que nunca", "foram suas."]], [118, "Espero que hoje voc\u00ea ria de alguma besteira e termine o dia com uma lembran\u00e7a boa.", ["Espero que hoje voc\u00ea ria", "de alguma besteira e", "termine o dia com uma", "lembran\u00e7a boa."]], [119, "O carinho verdadeiro tamb\u00e9m aparece nas pequenas atitudes. Nunca deixe de valorizar quem cuida de voc\u00ea.", ["O carinho verdadeiro", "tamb\u00e9m aparece nas", "pequenas atitudes. Nunca", "deixe de valorizar quem", "cuida de voc\u00ea."]], [120, "Abril est\u00e1 acabando, mas espero que ainda venham muitos dias de alegria, tranquilidade e descobertas pra voc\u00ea.", ["Abril est\u00e1 acabando, mas", "espero que ainda venham", "muitos dias de alegria,", "tranquilidade e", "descobertas pra voc\u00ea."]], [121, "Voc\u00ea merece receber palavras bonitas sem precisar estar triste pra algu\u00e9m lembrar de dizer.", ["Voc\u00ea merece receber", "palavras bonitas sem", "precisar estar triste pra", "algu\u00e9m lembrar de dizer."]], [122, "Espero que voc\u00ea nunca confunda ser gentil com precisar aceitar tudo. Seus limites tamb\u00e9m merecem respeito.", ["Espero que voc\u00ea nunca", "confunda ser gentil com", "precisar aceitar tudo.", "Seus limites tamb\u00e9m", "merecem respeito."]], [123, "Queria que seu dia fosse cheio de pequenas alegrias, daquelas que chegam sem avisar.", ["Queria que seu dia fosse", "cheio de pequenas", "alegrias, daquelas que", "chegam sem avisar."]], [124, "Nunca esque\u00e7a que voc\u00ea tem o direito de mudar de opini\u00e3o, de crescer e de escolher novos caminhos.", ["Nunca esque\u00e7a que voc\u00ea tem", "o direito de mudar de", "opini\u00e3o, de crescer e de", "escolher novos caminhos."]], [125, "Gosto muito de conhecer suas ideias, mesmo quando voc\u00ea aparece com os assuntos mais aleat\u00f3rios poss\u00edveis KKKKK.", ["Gosto muito de conhecer", "suas ideias, mesmo quando", "voc\u00ea aparece com os", "assuntos mais aleat\u00f3rios", "poss\u00edveis KKKKK."]], [126, "Que hoje voc\u00ea encontre um motivo pra olhar pra si mesma com mais carinho.", ["Que hoje voc\u00ea encontre um", "motivo pra olhar pra si", "mesma com mais carinho."]], [127, "Voc\u00ea merece pessoas que n\u00e3o fa\u00e7am pouco caso daquilo que \u00e9 importante pra voc\u00ea.", ["Voc\u00ea merece pessoas que", "n\u00e3o fa\u00e7am pouco caso", "daquilo que \u00e9 importante", "pra voc\u00ea."]], [128, "N\u00e3o precisa ter vergonha de demonstrar seus sentimentos. O mundo j\u00e1 tem gente demais fingindo que n\u00e3o sente nada.", ["N\u00e3o precisa ter vergonha", "de demonstrar seus", "sentimentos. O mundo j\u00e1", "tem gente demais fingindo", "que n\u00e3o sente nada."]], [129, "Espero que sua vida seja cheia de momentos em que voc\u00ea pense: nossa, ainda bem que vivi isso.", ["Espero que sua vida seja", "cheia de momentos em que", "voc\u00ea pense: nossa, ainda", "bem que vivi isso."]], [130, "Voc\u00ea n\u00e3o \u00e9 definida por um coment\u00e1rio, uma cr\u00edtica ou uma opini\u00e3o. Existe muito mais em voc\u00ea.", ["Voc\u00ea n\u00e3o \u00e9 definida por um", "coment\u00e1rio, uma cr\u00edtica ou", "uma opini\u00e3o. Existe muito", "mais em voc\u00ea."]], [131, "Que nunca falte m\u00fasica boa, conversas interessantes e motivos pra dar aquela risada inesperada.", ["Que nunca falte m\u00fasica", "boa, conversas", "interessantes e motivos", "pra dar aquela risada", "inesperada."]], [132, "Se estiver passando por uma fase dif\u00edcil, lembre-se de que voc\u00ea pode ir devagar. N\u00e3o precisa resolver tudo hoje.", ["Se estiver passando por", "uma fase dif\u00edcil,", "lembre-se de que voc\u00ea pode", "ir devagar. N\u00e3o precisa", "resolver tudo hoje."]], [133, "Espero que as pessoas ao seu redor aprendam a valorizar as coisas bonitas que existem no seu jeito.", ["Espero que as pessoas ao", "seu redor aprendam a", "valorizar as coisas", "bonitas que existem no seu", "jeito."]], [134, "Voc\u00ea merece amizades em que possa ser espont\u00e2nea, falar besteira e tamb\u00e9m conversar sobre assuntos s\u00e9rios.", ["Voc\u00ea merece amizades em", "que possa ser espont\u00e2nea,", "falar besteira e tamb\u00e9m", "conversar sobre assuntos", "s\u00e9rios."]], [135, "N\u00e3o esque\u00e7a de reservar um pouquinho do seu carinho pra voc\u00ea mesma.", ["N\u00e3o esque\u00e7a de reservar um", "pouquinho do seu carinho", "pra voc\u00ea mesma."]], [136, "Que seu cora\u00e7\u00e3o nunca perca a capacidade de acreditar em dias melhores.", ["Que seu cora\u00e7\u00e3o nunca", "perca a capacidade de", "acreditar em dias", "melhores."]], [137, "\u00c0s vezes, a gente precisa ouvir que est\u00e1 fazendo o melhor que pode. Ent\u00e3o, se ningu\u00e9m falou isso hoje, saiba que seu esfor\u00e7o importa.", ["\u00c0s vezes, a gente precisa", "ouvir que est\u00e1 fazendo o", "melhor que pode. Ent\u00e3o, se", "ningu\u00e9m falou isso hoje,", "saiba que seu esfor\u00e7o", "importa."]], [138, "Gosto muito de voc\u00ea e espero que nunca tenha d\u00favidas de que sua presen\u00e7a \u00e9 valorizada.", ["Gosto muito de voc\u00ea e", "espero que nunca tenha", "d\u00favidas de que sua", "presen\u00e7a \u00e9 valorizada."]], [139, "Que voc\u00ea encontre pessoas que saibam respeitar seu sil\u00eancio tanto quanto gostam de ouvir sua voz.", ["Que voc\u00ea encontre pessoas", "que saibam respeitar seu", "sil\u00eancio tanto quanto", "gostam de ouvir sua voz."]], [140, "N\u00e3o deixe que um dia ruim fa\u00e7a voc\u00ea esquecer quantos dias bons ainda podem chegar.", ["N\u00e3o deixe que um dia ruim", "fa\u00e7a voc\u00ea esquecer quantos", "dias bons ainda podem", "chegar."]], [141, "Espero que voc\u00ea tenha coragem de realizar aquilo que faz seu cora\u00e7\u00e3o ficar animado.", ["Espero que voc\u00ea tenha", "coragem de realizar aquilo", "que faz seu cora\u00e7\u00e3o ficar", "animado."]], [142, "Voc\u00ea merece ser tratada com carinho at\u00e9 quando estiver tendo dificuldade de demonstrar o que sente.", ["Voc\u00ea merece ser tratada", "com carinho at\u00e9 quando", "estiver tendo dificuldade", "de demonstrar o que sente."]], [143, "Nunca pense que precisa ser igual a algu\u00e9m pra ser admir\u00e1vel. Sua individualidade \u00e9 importante.", ["Nunca pense que precisa", "ser igual a algu\u00e9m pra ser", "admir\u00e1vel. Sua", "individualidade \u00e9", "importante."]], [144, "Que hoje voc\u00ea consiga aproveitar o presente sem deixar todas as preocupa\u00e7\u00f5es do futuro ocuparem sua cabe\u00e7a.", ["Que hoje voc\u00ea consiga", "aproveitar o presente sem", "deixar todas as", "preocupa\u00e7\u00f5es do futuro", "ocuparem sua cabe\u00e7a."]], [145, "Se eu pudesse te desejar alguma coisa, seria que voc\u00ea nunca precisasse questionar se merece ser feliz.", ["Se eu pudesse te desejar", "alguma coisa, seria que", "voc\u00ea nunca precisasse", "questionar se merece ser", "feliz."]], [146, "Espero que voc\u00ea encontre beleza at\u00e9 nos dias comuns, porque a vida tamb\u00e9m acontece nesses pequenos momentos.", ["Espero que voc\u00ea encontre", "beleza at\u00e9 nos dias", "comuns, porque a vida", "tamb\u00e9m acontece nesses", "pequenos momentos."]], [147, "Voc\u00ea merece pessoas que tenham interesse verdadeiro em conhecer suas hist\u00f3rias.", ["Voc\u00ea merece pessoas que", "tenham interesse", "verdadeiro em conhecer", "suas hist\u00f3rias."]], [148, "N\u00e3o precisa esconder suas opini\u00f5es pra evitar desagradar todo mundo. \u00c9 poss\u00edvel discordar e continuar sendo respeitada.", ["N\u00e3o precisa esconder suas", "opini\u00f5es pra evitar", "desagradar todo mundo. \u00c9", "poss\u00edvel discordar e", "continuar sendo", "respeitada."]], [149, "Que voc\u00ea nunca perca sua espontaneidade e essa capacidade de transformar conversas simples em momentos divertidos.", ["Que voc\u00ea nunca perca sua", "espontaneidade e essa", "capacidade de transformar", "conversas simples em", "momentos divertidos."]], [150, "Cento e cinquenta dias desejando coisas boas pra voc\u00ea. E ainda tenho muito carinho pra colocar nessas palavras.", ["Cento e cinquenta dias", "desejando coisas boas pra", "voc\u00ea. E ainda tenho muito", "carinho pra colocar nessas", "palavras."]], [151, "Espero que seu anivers\u00e1rio de vida, seus sonhos e suas pequenas conquistas sejam sempre celebrados com muito carinho.", ["Espero que seu anivers\u00e1rio", "de vida, seus sonhos e", "suas pequenas conquistas", "sejam sempre celebrados", "com muito carinho."]], [152, "Se hoje estiver dif\u00edcil, lembre-se de que voc\u00ea n\u00e3o precisa encontrar todas as respostas agora.", ["Se hoje estiver dif\u00edcil,", "lembre-se de que voc\u00ea n\u00e3o", "precisa encontrar todas as", "respostas agora."]], [153, "Voc\u00ea merece ter algu\u00e9m com quem possa conversar sem medo de ser julgada.", ["Voc\u00ea merece ter algu\u00e9m com", "quem possa conversar sem", "medo de ser julgada."]], [154, "N\u00e3o tenha vergonha de dizer que alguma coisa te machucou. Sua dor n\u00e3o precisa ser comparada com a de ningu\u00e9m.", ["N\u00e3o tenha vergonha de", "dizer que alguma coisa te", "machucou. Sua dor n\u00e3o", "precisa ser comparada com", "a de ningu\u00e9m."]], [155, "Espero que voc\u00ea nunca esque\u00e7a que pedir carinho tamb\u00e9m \u00e9 uma forma de cuidar de si mesma.", ["Espero que voc\u00ea nunca", "esque\u00e7a que pedir carinho", "tamb\u00e9m \u00e9 uma forma de", "cuidar de si mesma."]], [156, "Gosto muito de quando voc\u00ea compartilha comigo aquilo que passa pela sua cabe\u00e7a. Suas palavras t\u00eam import\u00e2ncia.", ["Gosto muito de quando voc\u00ea", "compartilha comigo aquilo", "que passa pela sua cabe\u00e7a.", "Suas palavras t\u00eam", "import\u00e2ncia."]], [157, "Que a vida te d\u00ea for\u00e7a, mas tamb\u00e9m pessoas que te permitam descansar.", ["Que a vida te d\u00ea for\u00e7a,", "mas tamb\u00e9m pessoas que te", "permitam descansar."]], [158, "Voc\u00ea n\u00e3o precisa ser a pessoa que resolve tudo pra todo mundo. Tamb\u00e9m merece receber cuidado.", ["Voc\u00ea n\u00e3o precisa ser a", "pessoa que resolve tudo", "pra todo mundo. Tamb\u00e9m", "merece receber cuidado."]], [159, "Espero que hoje voc\u00ea tenha uma conversa que fa\u00e7a seu cora\u00e7\u00e3o ficar mais leve.", ["Espero que hoje voc\u00ea tenha", "uma conversa que fa\u00e7a seu", "cora\u00e7\u00e3o ficar mais leve."]], [160, "N\u00e3o se sinta obrigada a explicar seus sentimentos pra quem n\u00e3o demonstra vontade de compreender.", ["N\u00e3o se sinta obrigada a", "explicar seus sentimentos", "pra quem n\u00e3o demonstra", "vontade de compreender."]], [161, "Que voc\u00ea encontre motivos pra continuar acreditando na bondade das pessoas, sem deixar de proteger seus pr\u00f3prios limites.", ["Que voc\u00ea encontre motivos", "pra continuar acreditando", "na bondade das pessoas,", "sem deixar de proteger", "seus pr\u00f3prios limites."]], [162, "Voc\u00ea merece um carinho que n\u00e3o venha acompanhado de cobran\u00e7as.", ["Voc\u00ea merece um carinho que", "n\u00e3o venha acompanhado de", "cobran\u00e7as."]], [163, "Mesmo que algumas coisas n\u00e3o aconte\u00e7am como planejado, ainda existem possibilidades bonitas esperando por voc\u00ea.", ["Mesmo que algumas coisas", "n\u00e3o aconte\u00e7am como", "planejado, ainda existem", "possibilidades bonitas", "esperando por voc\u00ea."]], [164, "Espero que voc\u00ea tenha orgulho da pessoa que est\u00e1 se tornando, inclusive das partes que ainda est\u00e1 descobrindo.", ["Espero que voc\u00ea tenha", "orgulho da pessoa que est\u00e1", "se tornando, inclusive das", "partes que ainda est\u00e1", "descobrindo."]], [165, "Nunca esque\u00e7a que voc\u00ea pode dizer n\u00e3o, mudar de ideia e escolher aquilo que faz sentido pra voc\u00ea.", ["Nunca esque\u00e7a que voc\u00ea", "pode dizer n\u00e3o, mudar de", "ideia e escolher aquilo", "que faz sentido pra voc\u00ea."]], [166, "Que seus dias sejam preenchidos por pessoas que respeitam sua presen\u00e7a e tamb\u00e9m sua aus\u00eancia.", ["Que seus dias sejam", "preenchidos por pessoas", "que respeitam sua presen\u00e7a", "e tamb\u00e9m sua aus\u00eancia."]], [167, "Gosto muito das nossas conversas, mas gosto tamb\u00e9m de saber que voc\u00ea tem sua pr\u00f3pria vida, seus sonhos e suas aventuras.", ["Gosto muito das nossas", "conversas, mas gosto", "tamb\u00e9m de saber que voc\u00ea", "tem sua pr\u00f3pria vida, seus", "sonhos e suas aventuras."]], [168, "Voc\u00ea merece viver momentos em que n\u00e3o precise pensar tanto e simplesmente possa aproveitar.", ["Voc\u00ea merece viver momentos", "em que n\u00e3o precise pensar", "tanto e simplesmente possa", "aproveitar."]], [169, "Se estiver preocupada com alguma coisa, tenta n\u00e3o resolver todos os problemas de uma vez. Um passo de cada vez.", ["Se estiver preocupada com", "alguma coisa, tenta n\u00e3o", "resolver todos os", "problemas de uma vez. Um", "passo de cada vez."]], [170, "Espero que voc\u00ea nunca se esque\u00e7a de que merece ser compreendida, n\u00e3o apenas tolerada.", ["Espero que voc\u00ea nunca se", "esque\u00e7a de que merece ser", "compreendida, n\u00e3o apenas", "tolerada."]], [171, "Que voc\u00ea tenha coragem pra se afastar daquilo que te faz mal e se aproximar daquilo que te faz florescer.", ["Que voc\u00ea tenha coragem pra", "se afastar daquilo que te", "faz mal e se aproximar", "daquilo que te faz", "florescer."]], [172, "Voc\u00ea tem todo o direito de sentir saudade, ficar feliz, ficar confusa e mudar de sentimentos. Isso tamb\u00e9m faz parte da vida.", ["Voc\u00ea tem todo o direito de", "sentir saudade, ficar", "feliz, ficar confusa e", "mudar de sentimentos. Isso", "tamb\u00e9m faz parte da vida."]], [173, "N\u00e3o precisa fingir que est\u00e1 tudo bem comigo. Prefiro que voc\u00ea seja sincera sobre como est\u00e1 se sentindo.", ["N\u00e3o precisa fingir que", "est\u00e1 tudo bem comigo.", "Prefiro que voc\u00ea seja", "sincera sobre como est\u00e1 se", "sentindo."]], [174, "Espero que hoje voc\u00ea encontre um momento s\u00f3 seu, sem pressa e sem cobran\u00e7as.", ["Espero que hoje voc\u00ea", "encontre um momento s\u00f3", "seu, sem pressa e sem", "cobran\u00e7as."]], [175, "Sua exist\u00eancia n\u00e3o precisa ser \u00fatil pra ningu\u00e9m pra ter valor. Voc\u00ea importa simplesmente por ser voc\u00ea.", ["Sua exist\u00eancia n\u00e3o precisa", "ser \u00fatil pra ningu\u00e9m pra", "ter valor. Voc\u00ea importa", "simplesmente por ser voc\u00ea."]], [176, "Que nunca faltem pessoas dispostas a celebrar suas vit\u00f3rias e te apoiar durante os desafios.", ["Que nunca faltem pessoas", "dispostas a celebrar suas", "vit\u00f3rias e te apoiar", "durante os desafios."]], [177, "Voc\u00ea merece ser respeitada inclusive quando n\u00e3o consegue colocar tudo em palavras.", ["Voc\u00ea merece ser respeitada", "inclusive quando n\u00e3o", "consegue colocar tudo em", "palavras."]], [178, "Espero que voc\u00ea nunca perca a esperan\u00e7a de encontrar coisas boas at\u00e9 nos lugares mais inesperados.", ["Espero que voc\u00ea nunca", "perca a esperan\u00e7a de", "encontrar coisas boas at\u00e9", "nos lugares mais", "inesperados."]], [179, "N\u00e3o deixe de acreditar nos seus sonhos por causa de um momento em que as coisas n\u00e3o deram certo.", ["N\u00e3o deixe de acreditar nos", "seus sonhos por causa de", "um momento em que as", "coisas n\u00e3o deram certo."]], [180, "Metade do ano passou e continuo desejando que voc\u00ea tenha motivos de sobra pra sorrir.", ["Metade do ano passou e", "continuo desejando que", "voc\u00ea tenha motivos de", "sobra pra sorrir."]], [181, "Que junho termine com tranquilidade e que julho chegue trazendo novas oportunidades de ser feliz.", ["Que junho termine com", "tranquilidade e que julho", "chegue trazendo novas", "oportunidades de ser", "feliz."]], [182, "Espero que esse novo m\u00eas te lembre que sempre existe espa\u00e7o pra recome\u00e7ar.", ["Espero que esse novo m\u00eas", "te lembre que sempre", "existe espa\u00e7o pra", "recome\u00e7ar."]], [183, "Voc\u00ea merece viver coisas que fa\u00e7am seus olhos brilharem e seu cora\u00e7\u00e3o ficar cheio de esperan\u00e7a.", ["Voc\u00ea merece viver coisas", "que fa\u00e7am seus olhos", "brilharem e seu cora\u00e7\u00e3o", "ficar cheio de esperan\u00e7a."]], [184, "N\u00e3o tenha medo de descobrir novos gostos, mudar seus planos e conhecer novas vers\u00f5es de si mesma.", ["N\u00e3o tenha medo de", "descobrir novos gostos,", "mudar seus planos e", "conhecer novas vers\u00f5es de", "si mesma."]], [185, "Gosto muito do seu jeitinho, inclusive das pequenas manias que fazem voc\u00ea ser diferente de todo mundo.", ["Gosto muito do seu", "jeitinho, inclusive das", "pequenas manias que fazem", "voc\u00ea ser diferente de todo", "mundo."]], [186, "Que hoje voc\u00ea consiga perceber que n\u00e3o precisa competir com ningu\u00e9m pra ter uma hist\u00f3ria bonita.", ["Que hoje voc\u00ea consiga", "perceber que n\u00e3o precisa", "competir com ningu\u00e9m pra", "ter uma hist\u00f3ria bonita."]], [187, "Espero que voc\u00ea tenha paci\u00eancia consigo mesma nos dias em que as coisas parecerem mais complicadas.", ["Espero que voc\u00ea tenha", "paci\u00eancia consigo mesma", "nos dias em que as coisas", "parecerem mais", "complicadas."]], [188, "Voc\u00ea merece algu\u00e9m que tenha interesse em saber como foi seu dia, at\u00e9 quando a resposta for que n\u00e3o aconteceu nada.", ["Voc\u00ea merece algu\u00e9m que", "tenha interesse em saber", "como foi seu dia, at\u00e9", "quando a resposta for que", "n\u00e3o aconteceu nada."]], [189, "N\u00e3o permita que pessoas que n\u00e3o conhecem sua hist\u00f3ria escrevam sua identidade por voc\u00ea.", ["N\u00e3o permita que pessoas", "que n\u00e3o conhecem sua", "hist\u00f3ria escrevam sua", "identidade por voc\u00ea."]], [190, "Que nunca faltem motivos pra voc\u00ea acreditar que o futuro pode ser melhor do que imagina.", ["Que nunca faltem motivos", "pra voc\u00ea acreditar que o", "futuro pode ser melhor do", "que imagina."]], [191, "Voc\u00ea \u00e9 livre pra ser engra\u00e7ada, sens\u00edvel, intensa, tranquila e todas as outras coisas que fazem parte de voc\u00ea.", ["Voc\u00ea \u00e9 livre pra ser", "engra\u00e7ada, sens\u00edvel,", "intensa, tranquila e todas", "as outras coisas que fazem", "parte de voc\u00ea."]], [192, "Espero que hoje voc\u00ea se lembre de alguma coisa boa que aconteceu e consiga sorrir novamente por causa dela.", ["Espero que hoje voc\u00ea se", "lembre de alguma coisa boa", "que aconteceu e consiga", "sorrir novamente por causa", "dela."]], [193, "N\u00e3o precisa transformar cada erro em uma cobran\u00e7a eterna. Aprender tamb\u00e9m significa se permitir seguir em frente.", ["N\u00e3o precisa transformar", "cada erro em uma cobran\u00e7a", "eterna. Aprender tamb\u00e9m", "significa se permitir", "seguir em frente."]], [194, "Queria que voc\u00ea soubesse que admiro a maneira como voc\u00ea tem sua pr\u00f3pria personalidade e seu pr\u00f3prio jeito de enxergar as coisas.", ["Queria que voc\u00ea soubesse", "que admiro a maneira como", "voc\u00ea tem sua pr\u00f3pria", "personalidade e seu", "pr\u00f3prio jeito de enxergar", "as coisas."]], [195, "Que voc\u00ea nunca aceite amizades que fa\u00e7am voc\u00ea sentir que precisa disputar espa\u00e7o pra ser importante.", ["Que voc\u00ea nunca aceite", "amizades que fa\u00e7am voc\u00ea", "sentir que precisa", "disputar espa\u00e7o pra ser", "importante."]], [196, "Voc\u00ea merece conversas sinceras, respeito m\u00fatuo e pessoas que tenham vontade de permanecer na sua vida.", ["Voc\u00ea merece conversas", "sinceras, respeito m\u00fatuo e", "pessoas que tenham vontade", "de permanecer na sua vida."]], [197, "Se hoje estiver tudo meio bagun\u00e7ado, respira. Nem tudo precisa ser organizado imediatamente.", ["Se hoje estiver tudo meio", "bagun\u00e7ado, respira. Nem", "tudo precisa ser", "organizado imediatamente."]], [198, "Espero que voc\u00ea nunca deixe de fazer as coisas que ama s\u00f3 por medo da opini\u00e3o alheia.", ["Espero que voc\u00ea nunca", "deixe de fazer as coisas", "que ama s\u00f3 por medo da", "opini\u00e3o alheia."]], [199, "Seu jeito \u00e9 parte da sua hist\u00f3ria. N\u00e3o precisa apagar cap\u00edtulos de quem voc\u00ea \u00e9 pra agradar algu\u00e9m.", ["Seu jeito \u00e9 parte da sua", "hist\u00f3ria. N\u00e3o precisa", "apagar cap\u00edtulos de quem", "voc\u00ea \u00e9 pra agradar algu\u00e9m."]], [200, "Duzentos dias de carinho e ainda n\u00e3o faltam motivos pra desejar que sua vida seja cada vez mais bonita.", ["Duzentos dias de carinho e", "ainda n\u00e3o faltam motivos", "pra desejar que sua vida", "seja cada vez mais bonita."]], [201, "Que voc\u00ea encontre felicidade nas coisas simples e tranquilidade nas pequenas pausas.", ["Que voc\u00ea encontre", "felicidade nas coisas", "simples e tranquilidade", "nas pequenas pausas."]], [202, "Voc\u00ea merece ser lembrada n\u00e3o apenas quando algu\u00e9m precisa de voc\u00ea, mas tamb\u00e9m porque sua presen\u00e7a \u00e9 importante.", ["Voc\u00ea merece ser lembrada", "n\u00e3o apenas quando algu\u00e9m", "precisa de voc\u00ea, mas", "tamb\u00e9m porque sua presen\u00e7a", "\u00e9 importante."]], [203, "Nunca se esque\u00e7a de que seus sentimentos merecem espa\u00e7o, aten\u00e7\u00e3o e respeito.", ["Nunca se esque\u00e7a de que", "seus sentimentos merecem", "espa\u00e7o, aten\u00e7\u00e3o e", "respeito."]], [204, "Espero que voc\u00ea tenha um dia daqueles que terminam com um sorriso involunt\u00e1rio.", ["Espero que voc\u00ea tenha um", "dia daqueles que terminam", "com um sorriso", "involunt\u00e1rio."]], [205, "Que voc\u00ea nunca perca a vontade de conhecer o mundo e descobrir tudo aquilo que ainda pode viver.", ["Que voc\u00ea nunca perca a", "vontade de conhecer o", "mundo e descobrir tudo", "aquilo que ainda pode", "viver."]], [206, "Gosto de poder compartilhar momentos com voc\u00ea, mesmo que seja cada um no seu cantinho.", ["Gosto de poder", "compartilhar momentos com", "voc\u00ea, mesmo que seja cada", "um no seu cantinho."]], [207, "Voc\u00ea n\u00e3o precisa ser forte em todas as situa\u00e7\u00f5es. \u00c0s vezes, ser sincera sobre o que sente j\u00e1 exige muita coragem.", ["Voc\u00ea n\u00e3o precisa ser forte", "em todas as situa\u00e7\u00f5es. \u00c0s", "vezes, ser sincera sobre o", "que sente j\u00e1 exige muita", "coragem."]], [208, "Espero que a vida te apresente pessoas que saibam cuidar da confian\u00e7a que voc\u00ea deposita nelas.", ["Espero que a vida te", "apresente pessoas que", "saibam cuidar da confian\u00e7a", "que voc\u00ea deposita nelas."]], [209, "Que seu cora\u00e7\u00e3o tenha cada vez menos espa\u00e7o pra preocupa\u00e7\u00f5es desnecess\u00e1rias e mais espa\u00e7o pra coisas boas.", ["Que seu cora\u00e7\u00e3o tenha cada", "vez menos espa\u00e7o pra", "preocupa\u00e7\u00f5es", "desnecess\u00e1rias e mais", "espa\u00e7o pra coisas boas."]], [210, "Nunca esque\u00e7a que sua felicidade tamb\u00e9m merece ser prioridade.", ["Nunca esque\u00e7a que sua", "felicidade tamb\u00e9m merece", "ser prioridade."]], [211, "Que julho termine deixando lembran\u00e7as que voc\u00ea vai gostar de recordar.", ["Que julho termine deixando", "lembran\u00e7as que voc\u00ea vai", "gostar de recordar."]], [212, "Ei, n\u00e3o esquece de ser gentil consigo mesma hoje. Voc\u00ea tamb\u00e9m merece a pr\u00f3pria compreens\u00e3o.", ["Ei, n\u00e3o esquece de ser", "gentil consigo mesma hoje.", "Voc\u00ea tamb\u00e9m merece a", "pr\u00f3pria compreens\u00e3o."]], [213, "Espero que voc\u00ea nunca perca essa vontade de conversar sobre aquilo que te deixa animada.", ["Espero que voc\u00ea nunca", "perca essa vontade de", "conversar sobre aquilo que", "te deixa animada."]], [214, "Voc\u00ea merece ser aceita sem precisar esconder suas particularidades.", ["Voc\u00ea merece ser aceita sem", "precisar esconder suas", "particularidades."]], [215, "Que hoje voc\u00ea tenha coragem pra fazer alguma coisa que vem adiando por inseguran\u00e7a.", ["Que hoje voc\u00ea tenha", "coragem pra fazer alguma", "coisa que vem adiando por", "inseguran\u00e7a."]], [216, "Nem todo mundo vai entender suas escolhas, e tudo bem. O importante \u00e9 que voc\u00ea consiga viver de acordo com aquilo que acredita.", ["Nem todo mundo vai", "entender suas escolhas, e", "tudo bem. O importante \u00e9", "que voc\u00ea consiga viver de", "acordo com aquilo que", "acredita."]], [217, "Gosto de voc\u00ea por quem voc\u00ea \u00e9, n\u00e3o por uma vers\u00e3o que precisa agradar algu\u00e9m.", ["Gosto de voc\u00ea por quem", "voc\u00ea \u00e9, n\u00e3o por uma vers\u00e3o", "que precisa agradar", "algu\u00e9m."]], [218, "Espero que voc\u00ea encontre tranquilidade mesmo quando n\u00e3o conseguir controlar tudo que acontece ao seu redor.", ["Espero que voc\u00ea encontre", "tranquilidade mesmo quando", "n\u00e3o conseguir controlar", "tudo que acontece ao seu", "redor."]], [219, "Nunca deixe de valorizar suas pr\u00f3prias opini\u00f5es. Sua voz tamb\u00e9m tem import\u00e2ncia.", ["Nunca deixe de valorizar", "suas pr\u00f3prias opini\u00f5es.", "Sua voz tamb\u00e9m tem", "import\u00e2ncia."]], [220, "Que voc\u00ea tenha pessoas que te escutem com aten\u00e7\u00e3o e n\u00e3o tratem seus sentimentos como exagero.", ["Que voc\u00ea tenha pessoas que", "te escutem com aten\u00e7\u00e3o e", "n\u00e3o tratem seus", "sentimentos como exagero."]], [221, "Se hoje voc\u00ea n\u00e3o conseguir fazer tudo, n\u00e3o se castigue por isso. Amanh\u00e3 existe uma nova oportunidade.", ["Se hoje voc\u00ea n\u00e3o conseguir", "fazer tudo, n\u00e3o se", "castigue por isso. Amanh\u00e3", "existe uma nova", "oportunidade."]], [222, "Espero que seu sorriso apare\u00e7a por motivos sinceros e que voc\u00ea nunca precise fingir felicidade.", ["Espero que seu sorriso", "apare\u00e7a por motivos", "sinceros e que voc\u00ea nunca", "precise fingir felicidade."]], [223, "Voc\u00ea merece rela\u00e7\u00f5es em que exista liberdade pra ser voc\u00ea mesma, sem medo de julgamentos.", ["Voc\u00ea merece rela\u00e7\u00f5es em", "que exista liberdade pra", "ser voc\u00ea mesma, sem medo", "de julgamentos."]], [224, "N\u00e3o esque\u00e7a que seu valor n\u00e3o depende de quantas pessoas conseguem perceber suas qualidades.", ["N\u00e3o esque\u00e7a que seu valor", "n\u00e3o depende de quantas", "pessoas conseguem perceber", "suas qualidades."]], [225, "Que hoje voc\u00ea consiga fazer algo que goste muito, mesmo que seja uma coisinha simples.", ["Que hoje voc\u00ea consiga", "fazer algo que goste", "muito, mesmo que seja uma", "coisinha simples."]], [226, "Voc\u00ea tem o direito de crescer sem precisar pedir desculpas por deixar de ser quem era antes.", ["Voc\u00ea tem o direito de", "crescer sem precisar pedir", "desculpas por deixar de", "ser quem era antes."]], [227, "Espero que nunca falte esperan\u00e7a quando voc\u00ea estiver come\u00e7ando alguma coisa nova.", ["Espero que nunca falte", "esperan\u00e7a quando voc\u00ea", "estiver come\u00e7ando alguma", "coisa nova."]], [228, "Gosto muito de ouvir suas hist\u00f3rias, at\u00e9 quando voc\u00ea come\u00e7a com um assunto e termina contando outros cinco KKKKKKK.", ["Gosto muito de ouvir suas", "hist\u00f3rias, at\u00e9 quando voc\u00ea", "come\u00e7a com um assunto e", "termina contando outros", "cinco KKKKKKK."]], [229, "Que voc\u00ea encontre pessoas que n\u00e3o tenham medo de demonstrar que gostam da sua companhia.", ["Que voc\u00ea encontre pessoas", "que n\u00e3o tenham medo de", "demonstrar que gostam da", "sua companhia."]], [230, "Voc\u00ea n\u00e3o precisa se encaixar em todos os lugares. Alguns espa\u00e7os simplesmente n\u00e3o foram feitos pra voc\u00ea.", ["Voc\u00ea n\u00e3o precisa se", "encaixar em todos os", "lugares. Alguns espa\u00e7os", "simplesmente n\u00e3o foram", "feitos pra voc\u00ea."]], [231, "Espero que voc\u00ea tenha orgulho de cada pequena evolu\u00e7\u00e3o que aconteceu na sua vida.", ["Espero que voc\u00ea tenha", "orgulho de cada pequena", "evolu\u00e7\u00e3o que aconteceu na", "sua vida."]], [232, "N\u00e3o se esque\u00e7a de que descansar tamb\u00e9m faz parte de continuar caminhando.", ["N\u00e3o se esque\u00e7a de que", "descansar tamb\u00e9m faz parte", "de continuar caminhando."]], [233, "Que seu cora\u00e7\u00e3o encontre motivos pra ficar tranquilo e sua mente consiga desacelerar um pouquinho.", ["Que seu cora\u00e7\u00e3o encontre", "motivos pra ficar", "tranquilo e sua mente", "consiga desacelerar um", "pouquinho."]], [234, "Voc\u00ea merece ser valorizada nos detalhes, nas conversas e nas pequenas atitudes do cotidiano.", ["Voc\u00ea merece ser valorizada", "nos detalhes, nas", "conversas e nas pequenas", "atitudes do cotidiano."]], [235, "Nunca pense que precisa esconder sua sensibilidade pra parecer mais forte.", ["Nunca pense que precisa", "esconder sua sensibilidade", "pra parecer mais forte."]], [236, "Espero que voc\u00ea continue descobrindo coisas que te fa\u00e7am feliz e pessoas que acrescentem coisas boas \u00e0 sua vida.", ["Espero que voc\u00ea continue", "descobrindo coisas que te", "fa\u00e7am feliz e pessoas que", "acrescentem coisas boas \u00e0", "sua vida."]], [237, "Que voc\u00ea tenha coragem de defender seus sonhos e paci\u00eancia pra constru\u00ed-los.", ["Que voc\u00ea tenha coragem de", "defender seus sonhos e", "paci\u00eancia pra", "constru\u00ed-los."]], [238, "Voc\u00ea merece ser tratada com respeito mesmo quando pensa diferente de algu\u00e9m.", ["Voc\u00ea merece ser tratada", "com respeito mesmo quando", "pensa diferente de algu\u00e9m."]], [239, "N\u00e3o deixe que um coment\u00e1rio ruim tenha", ["N\u00e3o deixe que um", "coment\u00e1rio ruim tenha"]], [240, "Espero que agosto termine com uma cole\u00e7\u00e3o de boas lembran\u00e7as.", ["Espero que agosto termine", "com uma cole\u00e7\u00e3o de boas", "lembran\u00e7as."]], [241, "Obrigado por ser voc\u00ea, com suas hist\u00f3rias, suas opini\u00f5es e seu jeitinho t\u00e3o particular.", ["Obrigado por ser voc\u00ea, com", "suas hist\u00f3rias, suas", "opini\u00f5es e seu jeitinho", "t\u00e3o particular."]], [242, "Voc\u00ea n\u00e3o precisa florescer na mesma esta\u00e7\u00e3o que outras pessoas. Seu tempo tamb\u00e9m \u00e9 v\u00e1lido.", ["Voc\u00ea n\u00e3o precisa florescer", "na mesma esta\u00e7\u00e3o que", "outras pessoas. Seu tempo", "tamb\u00e9m \u00e9 v\u00e1lido."]], [243, "Espero que setembro te traga novas raz\u00f5es pra acreditar em dias melhores.", ["Espero que setembro te", "traga novas raz\u00f5es pra", "acreditar em dias", "melhores."]], [244, "N\u00e3o tenha medo de come\u00e7ar novamente. Recome\u00e7ar n\u00e3o apaga o que voc\u00ea j\u00e1 conquistou.", ["N\u00e3o tenha medo de come\u00e7ar", "novamente. Recome\u00e7ar n\u00e3o", "apaga o que voc\u00ea j\u00e1", "conquistou."]], [245, "Que voc\u00ea consiga olhar pra tr\u00e1s e perceber o quanto j\u00e1 aprendeu durante sua caminhada.", ["Que voc\u00ea consiga olhar pra", "tr\u00e1s e perceber o quanto", "j\u00e1 aprendeu durante sua", "caminhada."]], [246, "Voc\u00ea merece pessoas que n\u00e3o fa\u00e7am voc\u00ea se sentir dif\u00edcil de amar ou imposs\u00edvel de compreender.", ["Voc\u00ea merece pessoas que", "n\u00e3o fa\u00e7am voc\u00ea se sentir", "dif\u00edcil de amar ou", "imposs\u00edvel de compreender."]], [247, "Gosto muito da pessoa que voc\u00ea \u00e9 e espero que voc\u00ea tamb\u00e9m consiga reconhecer as coisas bonitas que existem em si mesma.", ["Gosto muito da pessoa que", "voc\u00ea \u00e9 e espero que voc\u00ea", "tamb\u00e9m consiga reconhecer", "as coisas bonitas que", "existem em si mesma."]], [248, "Que nunca faltem momentos de paz, principalmente quando o mundo parecer barulhento demais.", ["Que nunca faltem momentos", "de paz, principalmente", "quando o mundo parecer", "barulhento demais."]], [249, "Voc\u00ea n\u00e3o precisa responder todas as mensagens imediatamente, resolver todos os problemas ou estar dispon\u00edvel o tempo inteiro.", ["Voc\u00ea n\u00e3o precisa responder", "todas as mensagens", "imediatamente, resolver", "todos os problemas ou", "estar dispon\u00edvel o tempo", "inteiro."]], [250, "Duzentos e cinquenta dias desejando sua felicidade. Espero que voc\u00ea esteja encontrando cada vez mais motivos pra sorrir.", ["Duzentos e cinquenta dias", "desejando sua felicidade.", "Espero que voc\u00ea esteja", "encontrando cada vez mais", "motivos pra sorrir."]], [251, "N\u00e3o esque\u00e7a de cuidar das suas vontades, dos seus sonhos e das coisas que fazem voc\u00ea se sentir viva.", ["N\u00e3o esque\u00e7a de cuidar das", "suas vontades, dos seus", "sonhos e das coisas que", "fazem voc\u00ea se sentir viva."]], [252, "Espero que voc\u00ea tenha um dia cheio de pequenas surpresas boas.", ["Espero que voc\u00ea tenha um", "dia cheio de pequenas", "surpresas boas."]], [253, "Voc\u00ea merece ser compreendida sem precisar transformar cada sentimento em uma explica\u00e7\u00e3o enorme.", ["Voc\u00ea merece ser", "compreendida sem precisar", "transformar cada", "sentimento em uma", "explica\u00e7\u00e3o enorme."]], [254, "Que sua coragem seja maior que seus medos e sua esperan\u00e7a maior que suas preocupa\u00e7\u00f5es.", ["Que sua coragem seja maior", "que seus medos e sua", "esperan\u00e7a maior que suas", "preocupa\u00e7\u00f5es."]], [255, "N\u00e3o permita que ningu\u00e9m fa\u00e7a voc\u00ea acreditar que seu jeito de ser \u00e9 um problema.", ["N\u00e3o permita que ningu\u00e9m", "fa\u00e7a voc\u00ea acreditar que", "seu jeito de ser \u00e9 um", "problema."]], [256, "Gosto de ter voc\u00ea por perto e de poder conhecer um pouquinho mais da sua hist\u00f3ria a cada conversa.", ["Gosto de ter voc\u00ea por", "perto e de poder conhecer", "um pouquinho mais da sua", "hist\u00f3ria a cada conversa."]], [257, "Espero que voc\u00ea nunca perca a curiosidade de descobrir coisas novas.", ["Espero que voc\u00ea nunca", "perca a curiosidade de", "descobrir coisas novas."]], [258, "Voc\u00ea merece uma vida em que possa rir alto, falar livremente e ser espont\u00e2nea.", ["Voc\u00ea merece uma vida em", "que possa rir alto, falar", "livremente e ser", "espont\u00e2nea."]], [259, "Se estiver precisando de um tempo, respeite isso. Voc\u00ea n\u00e3o precisa explicar cada pausa.", ["Se estiver precisando de", "um tempo, respeite isso.", "Voc\u00ea n\u00e3o precisa explicar", "cada pausa."]], [260, "Que hoje voc\u00ea consiga perceber alguma coisa bonita que normalmente passaria despercebida.", ["Que hoje voc\u00ea consiga", "perceber alguma coisa", "bonita que normalmente", "passaria despercebida."]], [261, "Nunca esque\u00e7a que suas conquistas n\u00e3o precisam ser enormes pra merecer comemora\u00e7\u00e3o.", ["Nunca esque\u00e7a que suas", "conquistas n\u00e3o precisam", "ser enormes pra merecer", "comemora\u00e7\u00e3o."]], [262, "Espero que voc\u00ea tenha pessoas que saibam reconhecer quando voc\u00ea est\u00e1 tentando, mesmo que ainda n\u00e3o tenha conseguido.", ["Espero que voc\u00ea tenha", "pessoas que saibam", "reconhecer quando voc\u00ea", "est\u00e1 tentando, mesmo que", "ainda n\u00e3o tenha", "conseguido."]], [263, "Voc\u00ea merece carinho nos dias bons e respeito nos dias dif\u00edceis.", ["Voc\u00ea merece carinho nos", "dias bons e respeito nos", "dias dif\u00edceis."]], [264, "Que voc\u00ea tenha liberdade pra mudar seus planos sem sentir que est\u00e1 decepcionando o mundo.", ["Que voc\u00ea tenha liberdade", "pra mudar seus planos sem", "sentir que est\u00e1", "decepcionando o mundo."]], [265, "N\u00e3o deixe que a pressa fa\u00e7a voc\u00ea esquecer de aproveitar o caminho.", ["N\u00e3o deixe que a pressa", "fa\u00e7a voc\u00ea esquecer de", "aproveitar o caminho."]], [266, "Espero que sua semana seja leve e que voc\u00ea encontre motivos pra agradecer por estar vivendo suas pr\u00f3prias experi\u00eancias.", ["Espero que sua semana seja", "leve e que voc\u00ea encontre", "motivos pra agradecer por", "estar vivendo suas", "pr\u00f3prias experi\u00eancias."]], [267, "Voc\u00ea tem uma hist\u00f3ria que ningu\u00e9m pode viver no seu lugar. Fa\u00e7a dela algo que tenha significado pra voc\u00ea.", ["Voc\u00ea tem uma hist\u00f3ria que", "ningu\u00e9m pode viver no seu", "lugar. Fa\u00e7a dela algo que", "tenha significado pra", "voc\u00ea."]], [268, "Que as pessoas que fazem parte da sua vida saibam valorizar a oportunidade de conhecer voc\u00ea.", ["Que as pessoas que fazem", "parte da sua vida saibam", "valorizar a oportunidade", "de conhecer voc\u00ea."]], [269, "N\u00e3o esque\u00e7a que voc\u00ea tamb\u00e9m merece receber a aten\u00e7\u00e3o que costuma oferecer aos outros.", ["N\u00e3o esque\u00e7a que voc\u00ea", "tamb\u00e9m merece receber a", "aten\u00e7\u00e3o que costuma", "oferecer aos outros."]], [270, "Setembro est\u00e1 chegando ao fim, mas ainda existem tantas coisas bonitas que voc\u00ea pode viver.", ["Setembro est\u00e1 chegando ao", "fim, mas ainda existem", "tantas coisas bonitas que", "voc\u00ea pode viver."]], [271, "Que outubro comece trazendo leveza, novas experi\u00eancias e muitas oportunidades de ser feliz.", ["Que outubro comece", "trazendo leveza, novas", "experi\u00eancias e muitas", "oportunidades de ser", "feliz."]], [272, "Espero que voc\u00ea nunca deixe de acreditar que merece coisas boas, mesmo depois de passar por momentos dif\u00edceis.", ["Espero que voc\u00ea nunca", "deixe de acreditar que", "merece coisas boas, mesmo", "depois de passar por", "momentos dif\u00edceis."]], [273, "Voc\u00ea n\u00e3o precisa ter medo de ocupar espa\u00e7o. Sua presen\u00e7a tamb\u00e9m merece ser celebrada.", ["Voc\u00ea n\u00e3o precisa ter medo", "de ocupar espa\u00e7o. Sua", "presen\u00e7a tamb\u00e9m merece ser", "celebrada."]], [274, "Que hoje voc\u00ea encontre alguma coisa que te fa\u00e7a sorrir sem nem perceber.", ["Que hoje voc\u00ea encontre", "alguma coisa que te fa\u00e7a", "sorrir sem nem perceber."]], [275, "Gosto de saber que voc\u00ea tem suas pr\u00f3prias ideias, seus gostos e suas maneiras de enxergar o mundo.", ["Gosto de saber que voc\u00ea", "tem suas pr\u00f3prias ideias,", "seus gostos e suas", "maneiras de enxergar o", "mundo."]], [276, "Nunca esque\u00e7a que ser diferente n\u00e3o significa ser menos. Sua individualidade tem valor.", ["Nunca esque\u00e7a que ser", "diferente n\u00e3o significa", "ser menos. Sua", "individualidade tem valor."]], [277, "Espero que voc\u00ea encontre pessoas que respeitem seus limites sem fazer voc\u00ea se sentir culpada por eles.", ["Espero que voc\u00ea encontre", "pessoas que respeitem seus", "limites sem fazer voc\u00ea se", "sentir culpada por eles."]], [278, "Que a vida te d\u00ea motivos pra sentir orgulho de si mesma.", ["Que a vida te d\u00ea motivos", "pra sentir orgulho de si", "mesma."]], [279, "Voc\u00ea merece ser lembrada com carinho e tratada com considera\u00e7\u00e3o.", ["Voc\u00ea merece ser lembrada", "com carinho e tratada com", "considera\u00e7\u00e3o."]], [280, "Se hoje n\u00e3o estiver sendo f\u00e1cil, tenta fazer uma coisa de cada vez. Voc\u00ea n\u00e3o precisa carregar o dia inteiro de uma vez.", ["Se hoje n\u00e3o estiver sendo", "f\u00e1cil, tenta fazer uma", "coisa de cada vez. Voc\u00ea", "n\u00e3o precisa carregar o dia", "inteiro de uma vez."]], [281, "N\u00e3o deixe que experi\u00eancias antigas impe\u00e7am voc\u00ea de conhecer possibilidades novas.", ["N\u00e3o deixe que experi\u00eancias", "antigas impe\u00e7am voc\u00ea de", "conhecer possibilidades", "novas."]], [282, "Espero que voc\u00ea continue tendo coragem de ser sincera sobre aquilo que sente e acredita.", ["Espero que voc\u00ea continue", "tendo coragem de ser", "sincera sobre aquilo que", "sente e acredita."]], [283, "Voc\u00ea merece conversas em que n\u00e3o precise medir cada palavra por medo da rea\u00e7\u00e3o de algu\u00e9m.", ["Voc\u00ea merece conversas em", "que n\u00e3o precise medir cada", "palavra por medo da rea\u00e7\u00e3o", "de algu\u00e9m."]], [284, "Que nunca faltem momentos em que voc\u00ea possa simplesmente ser feliz sem pensar em mais nada.", ["Que nunca faltem momentos", "em que voc\u00ea possa", "simplesmente ser feliz sem", "pensar em mais nada."]], [285, "Adoro quando voc\u00ea compartilha comigo suas pequenas novidades. Nunca pense que s\u00e3o bobas demais pra contar.", ["Adoro quando voc\u00ea", "compartilha comigo suas", "pequenas novidades. Nunca", "pense que s\u00e3o bobas demais", "pra contar."]], [286, "Voc\u00ea n\u00e3o precisa ser compreendida por todo mundo. S\u00f3 n\u00e3o deixe de se compreender.", ["Voc\u00ea n\u00e3o precisa ser", "compreendida por todo", "mundo. S\u00f3 n\u00e3o deixe de se", "compreender."]], [287, "Espero que seu cora\u00e7\u00e3o encontre descanso depois de tantos pensamentos.", ["Espero que seu cora\u00e7\u00e3o", "encontre descanso depois", "de tantos pensamentos."]], [288, "Que voc\u00ea nunca perca a capacidade de enxergar beleza nas coisas simples.", ["Que voc\u00ea nunca perca a", "capacidade de enxergar", "beleza nas coisas simples."]], [289, "N\u00e3o se cobre por estar aprendendo. Ningu\u00e9m nasce sabendo lidar com tudo.", ["N\u00e3o se cobre por estar", "aprendendo. Ningu\u00e9m nasce", "sabendo lidar com tudo."]], [290, "Voc\u00ea merece pessoas que tenham paci\u00eancia com suas fases e respeitem seu processo.", ["Voc\u00ea merece pessoas que", "tenham paci\u00eancia com suas", "fases e respeitem seu", "processo."]], [291, "Espero que voc\u00ea nunca abandone aquilo que te faz feliz s\u00f3 porque algu\u00e9m n\u00e3o entende.", ["Espero que voc\u00ea nunca", "abandone aquilo que te faz", "feliz s\u00f3 porque algu\u00e9m n\u00e3o", "entende."]], [292, "Que hoje voc\u00ea tenha uma daquelas conversas que fazem o tempo passar sem perceber.", ["Que hoje voc\u00ea tenha uma", "daquelas conversas que", "fazem o tempo passar sem", "perceber."]], [293, "Voc\u00ea \u00e9 importante, mesmo quando n\u00e3o est\u00e1 fazendo nada extraordin\u00e1rio.", ["Voc\u00ea \u00e9 importante, mesmo", "quando n\u00e3o est\u00e1 fazendo", "nada extraordin\u00e1rio."]], [294, "N\u00e3o esque\u00e7a que tamb\u00e9m pode escolher a pr\u00f3pria paz, mesmo quando algumas pessoas n\u00e3o concordarem.", ["N\u00e3o esque\u00e7a que tamb\u00e9m", "pode escolher a pr\u00f3pria", "paz, mesmo quando algumas", "pessoas n\u00e3o concordarem."]], [295, "Espero que a vida te surpreenda com coisas que voc\u00ea nem imaginava que precisava.", ["Espero que a vida te", "surpreenda com coisas que", "voc\u00ea nem imaginava que", "precisava."]], [296, "Que seu cora\u00e7\u00e3o continue encontrando motivos pra acreditar em pessoas boas.", ["Que seu cora\u00e7\u00e3o continue", "encontrando motivos pra", "acreditar em pessoas boas."]], [297, "Gosto muito da sua exist\u00eancia na minha vida e espero que voc\u00ea tenha consci\u00eancia do carinho que merece receber.", ["Gosto muito da sua", "exist\u00eancia na minha vida e", "espero que voc\u00ea tenha", "consci\u00eancia do carinho que", "merece receber."]], [298, "Voc\u00ea merece um futuro cheio de possibilidades e liberdade pra escolher seu pr\u00f3prio caminho.", ["Voc\u00ea merece um futuro", "cheio de possibilidades e", "liberdade pra escolher seu", "pr\u00f3prio caminho."]], [299, "Que outubro termine com boas lembran\u00e7as e um cora\u00e7\u00e3o cheio de esperan\u00e7a.", ["Que outubro termine com", "boas lembran\u00e7as e um", "cora\u00e7\u00e3o cheio de", "esperan\u00e7a."]], [300, "Trezentos dias de mensagens e meu desejo continua o mesmo: que voc\u00ea seja muito feliz.", ["Trezentos dias de", "mensagens e meu desejo", "continua o mesmo: que voc\u00ea", "seja muito feliz."]], [301, "Espero que novembro seja gentil com voc\u00ea e traga momentos que fa\u00e7am tudo valer a pena.", ["Espero que novembro seja", "gentil com voc\u00ea e traga", "momentos que fa\u00e7am tudo", "valer a pena."]], [302, "Voc\u00ea merece ser admirada por aquilo que \u00e9, n\u00e3o apenas pelo que consegue fazer pelos outros.", ["Voc\u00ea merece ser admirada", "por aquilo que \u00e9, n\u00e3o", "apenas pelo que consegue", "fazer pelos outros."]], [303, "Nunca esque\u00e7a que sua felicidade n\u00e3o precisa esperar todo mundo estar bem primeiro.", ["Nunca esque\u00e7a que sua", "felicidade n\u00e3o precisa", "esperar todo mundo estar", "bem primeiro."]], [304, "Que hoje voc\u00ea consiga se olhar com mais carinho e reconhecer suas pr\u00f3prias qualidades.", ["Que hoje voc\u00ea consiga se", "olhar com mais carinho e", "reconhecer suas pr\u00f3prias", "qualidades."]], [305, "Voc\u00ea n\u00e3o precisa esconder seus gostos, suas opini\u00f5es ou seu jeito pra ser aceita.", ["Voc\u00ea n\u00e3o precisa esconder", "seus gostos, suas opini\u00f5es", "ou seu jeito pra ser", "aceita."]], [306, "Espero que voc\u00ea encontre pessoas que saibam conversar, compreender e resolver as coisas com respeito.", ["Espero que voc\u00ea encontre", "pessoas que saibam", "conversar, compreender e", "resolver as coisas com", "respeito."]], [307, "Gosto muito de ter a oportunidade de conhecer suas diferentes vers\u00f5es, porque todas fazem parte de voc\u00ea.", ["Gosto muito de ter a", "oportunidade de conhecer", "suas diferentes vers\u00f5es,", "porque todas fazem parte", "de voc\u00ea."]], [308, "Que seus sonhos continuem crescendo e que voc\u00ea nunca perca a vontade de correr atr\u00e1s deles.", ["Que seus sonhos continuem", "crescendo e que voc\u00ea nunca", "perca a vontade de correr", "atr\u00e1s deles."]], [309, "Voc\u00ea merece momentos em que sua \u00fanica preocupa\u00e7\u00e3o seja escolher qual m\u00fasica ouvir.", ["Voc\u00ea merece momentos em", "que sua \u00fanica preocupa\u00e7\u00e3o", "seja escolher qual m\u00fasica", "ouvir."]], [310, "N\u00e3o deixe que a opini\u00e3o de algu\u00e9m apague sua vontade de viver do seu pr\u00f3prio jeito.", ["N\u00e3o deixe que a opini\u00e3o de", "algu\u00e9m apague sua vontade", "de viver do seu pr\u00f3prio", "jeito."]], [311, "Espero que voc\u00ea nunca se sinta obrigada a esconder quando estiver feliz ou quando precisar de apoio.", ["Espero que voc\u00ea nunca se", "sinta obrigada a esconder", "quando estiver feliz ou", "quando precisar de apoio."]], [312, "Voc\u00ea merece pessoas que percebam seus esfor\u00e7os, inclusive aqueles que ningu\u00e9m mais v\u00ea.", ["Voc\u00ea merece pessoas que", "percebam seus esfor\u00e7os,", "inclusive aqueles que", "ningu\u00e9m mais v\u00ea."]], [313, "Que hoje seja um dia de boas not\u00edcias, risadas e tranquilidade.", ["Que hoje seja um dia de", "boas not\u00edcias, risadas e", "tranquilidade."]], [314, "N\u00e3o se esque\u00e7a de que sua hist\u00f3ria continua sendo escrita. Ainda existem cap\u00edtulos que podem surpreender voc\u00ea.", ["N\u00e3o se esque\u00e7a de que sua", "hist\u00f3ria continua sendo", "escrita. Ainda existem", "cap\u00edtulos que podem", "surpreender voc\u00ea."]], [315, "Gosto muito de ouvir voc\u00ea falar sobre aquilo que gosta. Nunca perca esse brilho quando compartilhar suas paix\u00f5es.", ["Gosto muito de ouvir voc\u00ea", "falar sobre aquilo que", "gosta. Nunca perca esse", "brilho quando compartilhar", "suas paix\u00f5es."]], [316, "Espero que voc\u00ea encontre coragem pra deixar pra tr\u00e1s aquilo que n\u00e3o combina mais com a pessoa que est\u00e1 se tornando.", ["Espero que voc\u00ea encontre", "coragem pra deixar pra", "tr\u00e1s aquilo que n\u00e3o", "combina mais com a pessoa", "que est\u00e1 se tornando."]], [317, "Voc\u00ea n\u00e3o precisa ser perfeita pra ser digna de respeito, aten\u00e7\u00e3o e carinho.", ["Voc\u00ea n\u00e3o precisa ser", "perfeita pra ser digna de", "respeito, aten\u00e7\u00e3o e", "carinho."]], [318, "Que sua vida seja cheia de rela\u00e7\u00f5es em que exista reciprocidade e sinceridade.", ["Que sua vida seja cheia de", "rela\u00e7\u00f5es em que exista", "reciprocidade e", "sinceridade."]], [319, "Espero que hoje voc\u00ea consiga fazer algo por voc\u00ea, sem pensar primeiro nas expectativas de outras pessoas.", ["Espero que hoje voc\u00ea", "consiga fazer algo por", "voc\u00ea, sem pensar primeiro", "nas expectativas de outras", "pessoas."]], [320, "Voc\u00ea merece algu\u00e9m que respeite seu tempo e entenda que nem sempre \u00e9 f\u00e1cil colocar sentimentos em palavras.", ["Voc\u00ea merece algu\u00e9m que", "respeite seu tempo e", "entenda que nem sempre \u00e9", "f\u00e1cil colocar sentimentos", "em palavras."]], [321, "Nunca esque\u00e7a que at\u00e9 as pequenas mudan\u00e7as podem representar grandes conquistas.", ["Nunca esque\u00e7a que at\u00e9 as", "pequenas mudan\u00e7as podem", "representar grandes", "conquistas."]], [322, "Que voc\u00ea tenha uma noite tranquila e consiga descansar sabendo que fez o que estava ao seu alcance.", ["Que voc\u00ea tenha uma noite", "tranquila e consiga", "descansar sabendo que fez", "o que estava ao seu", "alcance."]], [323, "Gosto muito de voc\u00ea e espero que a vida te devolva em coisas bonitas todo o carinho que existe no seu cora\u00e7\u00e3o.", ["Gosto muito de voc\u00ea e", "espero que a vida te", "devolva em coisas bonitas", "todo o carinho que existe", "no seu cora\u00e7\u00e3o."]], [324, "N\u00e3o tenha medo de ser feliz. Voc\u00ea n\u00e3o precisa esperar tudo estar perfeito pra aproveitar a vida.", ["N\u00e3o tenha medo de ser", "feliz. Voc\u00ea n\u00e3o precisa", "esperar tudo estar", "perfeito pra aproveitar a", "vida."]], [325, "Espero que voc\u00ea nunca perca a vontade de rir das coisas mais bobas do mundo.", ["Espero que voc\u00ea nunca", "perca a vontade de rir das", "coisas mais bobas do", "mundo."]], [326, "Que voc\u00ea encontre pessoas que fa\u00e7am quest\u00e3o da sua companhia sem tentar controlar sua liberdade.", ["Que voc\u00ea encontre pessoas", "que fa\u00e7am quest\u00e3o da sua", "companhia sem tentar", "controlar sua liberdade."]], [327, "Voc\u00ea merece ser respeitada quando fala, quando discorda e at\u00e9 quando prefere ficar em sil\u00eancio.", ["Voc\u00ea merece ser respeitada", "quando fala, quando", "discorda e at\u00e9 quando", "prefere ficar em sil\u00eancio."]], [328, "N\u00e3o esque\u00e7a que cuidar de si mesma n\u00e3o \u00e9 ego\u00edsmo. Tamb\u00e9m \u00e9 necess\u00e1rio.", ["N\u00e3o esque\u00e7a que cuidar de", "si mesma n\u00e3o \u00e9 ego\u00edsmo.", "Tamb\u00e9m \u00e9 necess\u00e1rio."]], [329, "Espero que voc\u00ea tenha motivos pra olhar pra sua caminhada e sentir orgulho do que construiu.", ["Espero que voc\u00ea tenha", "motivos pra olhar pra sua", "caminhada e sentir orgulho", "do que construiu."]], [330, "Novembro est\u00e1 terminando e desejo que o \u00faltimo m\u00eas do ano seja cheio de coisas boas pra voc\u00ea.", ["Novembro est\u00e1 terminando e", "desejo que o \u00faltimo m\u00eas do", "ano seja cheio de coisas", "boas pra voc\u00ea."]], [331, "Que dezembro comece lembrando voc\u00ea de que ainda existem muitas possibilidades bonitas pela frente.", ["Que dezembro comece", "lembrando voc\u00ea de que", "ainda existem muitas", "possibilidades bonitas", "pela frente."]], [332, "Espero que voc\u00ea consiga aproveitar cada momento, sem deixar as preocupa\u00e7\u00f5es roubarem todas as suas alegrias.", ["Espero que voc\u00ea consiga", "aproveitar cada momento,", "sem deixar as preocupa\u00e7\u00f5es", "roubarem todas as suas", "alegrias."]], [333, "Voc\u00ea merece terminar o ano sentindo orgulho de tudo que conseguiu enfrentar e aprender.", ["Voc\u00ea merece terminar o ano", "sentindo orgulho de tudo", "que conseguiu enfrentar e", "aprender."]], [334, "N\u00e3o se cobre por aquilo que n\u00e3o conseguiu realizar. Reconhe\u00e7a tamb\u00e9m tudo que fez durante esse caminho.", ["N\u00e3o se cobre por aquilo", "que n\u00e3o conseguiu", "realizar. Reconhe\u00e7a tamb\u00e9m", "tudo que fez durante esse", "caminho."]], [335, "Que nunca faltem pessoas sinceras ao seu lado e momentos que fa\u00e7am voc\u00ea agradecer pela vida.", ["Que nunca faltem pessoas", "sinceras ao seu lado e", "momentos que fa\u00e7am voc\u00ea", "agradecer pela vida."]], [336, "Gosto muito de ter voc\u00ea na minha vida. Sua companhia \u00e9 algo que valorizo de verdade.", ["Gosto muito de ter voc\u00ea na", "minha vida. Sua companhia", "\u00e9 algo que valorizo de", "verdade."]], [337, "Espero que voc\u00ea nunca esque\u00e7a que merece ser feliz sem precisar provar nada pra ningu\u00e9m.", ["Espero que voc\u00ea nunca", "esque\u00e7a que merece ser", "feliz sem precisar provar", "nada pra ningu\u00e9m."]], [338, "Que hoje voc\u00ea encontre paz naquilo que j\u00e1 passou e esperan\u00e7a naquilo que ainda est\u00e1 por vir.", ["Que hoje voc\u00ea encontre paz", "naquilo que j\u00e1 passou e", "esperan\u00e7a naquilo que", "ainda est\u00e1 por vir."]], [339, "Voc\u00ea merece entrar em um novo ano levando consigo aprendizados, boas lembran\u00e7as e muita vontade de viver.", ["Voc\u00ea merece entrar em um", "novo ano levando consigo", "aprendizados, boas", "lembran\u00e7as e muita vontade", "de viver."]], [340, "Nunca deixe que um ano dif\u00edcil fa\u00e7a voc\u00ea acreditar que os pr\u00f3ximos tamb\u00e9m precisam ser assim.", ["Nunca deixe que um ano", "dif\u00edcil fa\u00e7a voc\u00ea", "acreditar que os pr\u00f3ximos", "tamb\u00e9m precisam ser assim."]], [341, "Espero que voc\u00ea continue sendo essa pessoa cheia de personalidade, sonhos e hist\u00f3rias pra contar.", ["Espero que voc\u00ea continue", "sendo essa pessoa cheia de", "personalidade, sonhos e", "hist\u00f3rias pra contar."]], [342, "Que voc\u00ea tenha coragem de abandonar aquilo que n\u00e3o te faz bem e espa\u00e7o pra receber coisas novas.", ["Que voc\u00ea tenha coragem de", "abandonar aquilo que n\u00e3o", "te faz bem e espa\u00e7o pra", "receber coisas novas."]], [343, "Voc\u00ea merece amizades que permane\u00e7am pela sinceridade, n\u00e3o por obriga\u00e7\u00e3o.", ["Voc\u00ea merece amizades que", "permane\u00e7am pela", "sinceridade, n\u00e3o por", "obriga\u00e7\u00e3o."]], [344, "Espero que seu cora\u00e7\u00e3o esteja tranquilo e que voc\u00ea consiga perceber o quanto j\u00e1 cresceu.", ["Espero que seu cora\u00e7\u00e3o", "esteja tranquilo e que", "voc\u00ea consiga perceber o", "quanto j\u00e1 cresceu."]], [345, "N\u00e3o esque\u00e7a que voc\u00ea n\u00e3o precisa fazer tudo sozinha. Compartilhar o peso das coisas tamb\u00e9m \u00e9 importante.", ["N\u00e3o esque\u00e7a que voc\u00ea n\u00e3o", "precisa fazer tudo", "sozinha. Compartilhar o", "peso das coisas tamb\u00e9m \u00e9", "importante."]], [346, "Que a vida continue te apresentando lugares, pessoas e experi\u00eancias que fa\u00e7am voc\u00ea se sentir feliz por estar aqui.", ["Que a vida continue te", "apresentando lugares,", "pessoas e experi\u00eancias que", "fa\u00e7am voc\u00ea se sentir feliz", "por estar aqui."]], [347, "Gosto muito do seu jeito e espero que voc\u00ea nunca deixe de ser espont\u00e2nea por medo de julgamentos.", ["Gosto muito do seu jeito e", "espero que voc\u00ea nunca", "deixe de ser espont\u00e2nea", "por medo de julgamentos."]], [348, "Voc\u00ea merece um novo ano cheio de respeito, oportunidades, descobertas e muito carinho.", ["Voc\u00ea merece um novo ano", "cheio de respeito,", "oportunidades, descobertas", "e muito carinho."]], [349, "Espero que todas aquelas coisas que voc\u00ea guarda no cora\u00e7\u00e3o encontrem oportunidades bonitas de acontecer.", ["Espero que todas aquelas", "coisas que voc\u00ea guarda no", "cora\u00e7\u00e3o encontrem", "oportunidades bonitas de", "acontecer."]], [350, "Trezentos e cinquenta dias desejando sua felicidade. E ainda quero que voc\u00ea saiba que merece muito mais do que palavras bonitas.", ["Trezentos e cinquenta dias", "desejando sua felicidade.", "E ainda quero que voc\u00ea", "saiba que merece muito", "mais do que palavras", "bonitas."]], [351, "Que voc\u00ea nunca esque\u00e7a das pessoas que te fazem bem e tamb\u00e9m nunca deixe de reconhecer o bem que voc\u00ea faz.", ["Que voc\u00ea nunca esque\u00e7a das", "pessoas que te fazem bem e", "tamb\u00e9m nunca deixe de", "reconhecer o bem que voc\u00ea", "faz."]], [352, "Voc\u00ea merece viver momentos t\u00e3o bons que, quando lembrar deles, seu sorriso apare\u00e7a naturalmente.", ["Voc\u00ea merece viver momentos", "t\u00e3o bons que, quando", "lembrar deles, seu sorriso", "apare\u00e7a naturalmente."]], [353, "Espero que voc\u00ea tenha orgulho de cada vez que escolheu continuar aprendendo e crescendo.", ["Espero que voc\u00ea tenha", "orgulho de cada vez que", "escolheu continuar", "aprendendo e crescendo."]], [354, "N\u00e3o tenha medo do futuro. Voc\u00ea n\u00e3o precisa conhecer todos os caminhos pra come\u00e7ar a caminhar.", ["N\u00e3o tenha medo do futuro.", "Voc\u00ea n\u00e3o precisa conhecer", "todos os caminhos pra", "come\u00e7ar a caminhar."]], [355, "Que voc\u00ea consiga deixar pra tr\u00e1s as cobran\u00e7as desnecess\u00e1rias e levar consigo apenas aquilo que te ajuda a crescer.", ["Que voc\u00ea consiga deixar", "pra tr\u00e1s as cobran\u00e7as", "desnecess\u00e1rias e levar", "consigo apenas aquilo que", "te ajuda a crescer."]], [356, "Obrigado por cada conversa, cada risada e cada pequeno momento compartilhado. S\u00e3o coisas que valorizo muito.", ["Obrigado por cada", "conversa, cada risada e", "cada pequeno momento", "compartilhado. S\u00e3o coisas", "que valorizo muito."]], [357, "Espero que voc\u00ea nunca duvide do quanto merece ser feliz, respeitada e acolhida.", ["Espero que voc\u00ea nunca", "duvide do quanto merece", "ser feliz, respeitada e", "acolhida."]], [358, "Que os \u00faltimos dias do ano sejam leves e que voc\u00ea consiga aproveitar cada detalhe.", ["Que os \u00faltimos dias do ano", "sejam leves e que voc\u00ea", "consiga aproveitar cada", "detalhe."]], [359, "Voc\u00ea \u00e9 uma pessoa especial e espero que nunca deixe de reconhecer isso, mesmo quando outras pessoas n\u00e3o souberem demonstrar.", ["Voc\u00ea \u00e9 uma pessoa especial", "e espero que nunca deixe", "de reconhecer isso, mesmo", "quando outras pessoas n\u00e3o", "souberem demonstrar."]], [360, "Faltam poucos dias pra terminar o ano, mas nunca faltam motivos pra desejar coisas boas pra voc\u00ea.", ["Faltam poucos dias pra", "terminar o ano, mas nunca", "faltam motivos pra desejar", "coisas boas pra voc\u00ea."]], [361, "Espero que o pr\u00f3ximo ano traga novas oportunidades, aprendizados e momentos que voc\u00ea vai querer guardar pra sempre.", ["Espero que o pr\u00f3ximo ano", "traga novas oportunidades,", "aprendizados e momentos", "que voc\u00ea vai querer", "guardar pra sempre."]], [362, "Nunca se esque\u00e7a de que voc\u00ea merece viver uma vida que tenha a sua cara, seus sonhos e suas escolhas.", ["Nunca se esque\u00e7a de que", "voc\u00ea merece viver uma vida", "que tenha a sua cara, seus", "sonhos e suas escolhas."]], [363, "Se eu pudesse deixar um desejo pra voc\u00ea levar pro pr\u00f3ximo ano, seria que nunca faltasse amor, respeito e tranquilidade na sua caminhada.", ["Se eu pudesse deixar um", "desejo pra voc\u00ea levar pro", "pr\u00f3ximo ano, seria que", "nunca faltasse amor,", "respeito e tranquilidade", "na sua caminhada."]], [364, "Obrigado por permitir que eu conhecesse um pouquinho mais de voc\u00ea durante esse tempo. Espero que sua vida continue sendo preenchida por coisas bonitas.", ["Obrigado por permitir que", "eu conhecesse um pouquinho", "mais de voc\u00ea durante esse", "tempo. Espero que sua vida", "continue sendo preenchida", "por coisas bonitas."]], [365, "E chegamos ao \u00faltimo dia. Se existe uma coisa que eu quero que voc\u00ea leve de todas essas mensagens, \u00e9 isso: nunca duvide do seu valor, nunca tenha vergonha de ser quem voc\u00ea \u00e9 e nunca esque\u00e7a que merece ser muito feliz. Gosto muito de voc\u00ea, Nan\u00e1. Que venham muitos outros dias de sorrisos, conversas, descobertas e carinho. \u2665\u2665", ["E chegamos ao \u00faltimo dia.", "Se existe uma coisa que eu", "quero que voc\u00ea leve de", "todas essas mensagens, \u00e9", "isso: nunca duvide do seu", "valor, nunca tenha", "vergonha de ser quem voc\u00ea", "\u00e9 e nunca esque\u00e7a que", "merece ser muito feliz.", "Gosto muito de voc\u00ea, Nan\u00e1.", "Que venham muitos outros", "dias de sorrisos,", "conversas, descobertas e", "carinho. \u2665\u2665"]]];
+var DIA = null, VISITA = 0;
+function leia(k){ try { return localStorage.getItem(k)||""; } catch(e){ return ""; } }
+function escreve(k,v){ try { localStorage.setItem(k,v); } catch(e){} }
+function hojeData(){ var q = new Date(); return q.getFullYear()*372 + q.getMonth()*31 + q.getDate(); }
+function carrega(){
+  var b = leia("nana.recado"), c = /^(\d+)\|(\d+)\|(-?\d+)$/.exec(b);
+  DIA = c ? { recado: Number(c[1]), quando: Number(c[2]), dia: Number(c[3]) } : null;
+  VISITA = Number(leia("nana.visita")) || 0;
+}
+function oDiaDeHoje(){
+  if (!DIA || !DIA.recado) return { n:1, novo:1 };
+  if (hojeData() === DIA.dia) return { n:DIA.recado, novo:0 };
+  if (Date.now() - DIA.quando < 864e5) return { n:DIA.recado, novo:0 };
+  return { n: Math.min(FRASES.length, DIA.recado+1), novo:1 };
+}
+function liberou(){
+  if (!DIA || !DIA.recado) return false;
+  if (hojeData() === DIA.dia) return false;
+  return (Date.now() - DIA.quando >= 864e5);
+}
+function marcou(){
+  escreve("nana.recado", E.frase+"|"+Date.now()+"|"+hojeData());
+  DIA = { recado: E.frase, quando: Date.now(), dia: hojeData() };
+}
+
+/* ================= 7. estado ================= */
+var SURPRESA = [["Cada frase dessas foi escrita", "pensando em voc\u00ea. Leia com", "calma, Nana. Ningu\u00e9m nunca", "escreveu nada assim pra mim."], ["Se hoje ningu\u00e9m te disse isso,", "eu digo: voc\u00ea \u00e9 uma das", "pessoas mais especiais que", "eu j\u00e1 conheci."], ["Guarda essa aqui: voc\u00ea n\u00e3o", "est\u00e1 sozinha, nem nos dias", "que parecem pesados demais."], ["Voc\u00ea tem um jeito que n\u00e3o se", "copia. E \u00e9 exatamente esse", "jeito que me faz gostar tanto", "de voc\u00ea."], ["Se um dia voc\u00ea duvidar do seu", "valor, volta aqui e l\u00ea isso", "de novo. Eu escrevi pra voc\u00ea", "n\u00e3o esquecer."], ["Obrigado por existir, Nana.", "S\u00e9rio. O mundo ficou mais", "bonito com voc\u00ea nele."]];
+var E = { tela:0, k:-1, t0:0, apertado:0, P:[], botao:null, botaoEm:"", vez:0,
+          frase:1, toca:0, carinho:null, saida:null, rolagem:0, surp:0, espera:true, visto:0 };
+function solta(x,y,n,forca){
+  for (var i=0;i<n;i++){
+    var a = rnd(E.vez++)*6.28, v = forca*(.4+rnd(E.vez++));
+    E.P.push({ x:x, y:y, vx:Math.cos(a)*v, vy:Math.sin(a)*v-14, g:0,
+               d:1.6+rnd(E.vez++)*1.6, k: rnd(E.vez++)<.4?2:1, c:["#e0344f","#f0668a","#ff9db4"][i%3] });
+  }
+}
+function pontinhos(t){
+  /* bem visivel: bolinha clara grande, com contorno rosa e brilho */
+  var x0 = LW-40, y0 = 20, p = Math.floor(t*3.2)%6;
+  for (var i=0;i<3;i++){
+    var grande = (p===i || p===3+i), r = grande?7:6;
+    for (var j=-r;j<=r;j++) for (var m=-r;m<=r;m++){
+      var d2 = j*j+m*m;
+      if (d2 > r*r) continue;
+      var cor;
+      if (d2 >= (r-1)*(r-1)) cor = "#c93f68";          /* contorno */
+      else if (j < 0 && m < 0) cor = "#fffdfa";        /* brilho da luz */
+      else if (grande) cor = "#ff5c86";
+      else cor = "#f0668a";
+      px(x0+i*13+m, y0+j, cor);
+    }
+  }
+}
+
+/* ================= 8. as telas ================= */
+function desenha(t, dt){
+  var tt = t - E.t0;
+  E.antes = E.botao;      /* o botao do quadro anterior, para o toque achar */
+  E.botao = null; E.botaoEm = "";
+  limpa();
+  brilhos(t);
+  nuvem(24+Math.sin(t*.35)*13, Math.round(LH*.27), 1);
+  nuvem(122+Math.sin(t*.28+2)*14, Math.round(LH*.4), 1);
+  nuvem(20+Math.sin(t*.3+4)*9, Math.round(LH*.6), 1);
+  nuvem(116+Math.sin(t*.33+1)*13, Math.round(LH*.84), 1);
+  petalas(t,0,12); galho(1,t); galho(-1,t);
+  var cy = Math.round(LH*.47), kiss = (E.k >= 0 && E.tela === 0);
+  var i, j;
+
+  if (E.tela === 0){
+    if (!kiss){
+      texto("Oii, Nana \u2661", LW/2, Math.round(LH*.15), "#f0668a", 2, "#7a1f3e");
+      texto("Que bom que você chegou.", LW/2, Math.round(LH*.15)+24, "#4a2436");
+    }
+    var p = kiss ? beijo(E.k) : parado(tt), alt = Math.max(0, 1-(p.pulo||0)/40);
+    if (!kiss || p.s < 1.05) for (j=-3;j<=3;j++){
+      var w = Math.round(26*alt*Math.sqrt(1-j*j/12));
+      rect(LW/2-w, cy+30+j, 2*w, 1, "#f9ccd4");
+    }
+    passarinho(LW/2, cy+(p.dy||0), p);
+    if (!kiss){
+      botao(["Você quer um carinho?", "Se quiser."], Math.round(LH*.67), t);
+      E.botaoEm = "carinho"; E.carinho = E.botao;
+    } else if (E.k > 2.65 && E.k < 4.6){
+      var v = E.k-2.65;
+      coracao(LW/2, cy+18-Math.max(0,v-.5)*62, Math.min(9, 2+v*28)*(v>1.5?1-(v-1.5)*1.6:1), "#e8476f", true, "#7a1f3e");
+    }
+    pontinhos(t);
+    E.botao = { x:LW-46, y:8, w:42, h:26, txt:"\u00b7\u00b7\u00b7" };
+    E.botaoEm = "pontos";
+  }
+
+  else if (E.tela === 1){
+    var p1 = parado(tt+9.7);
+    passarinho(LW/2, Math.round(LH*.28), p1);
+    var h1 = 5*13+16, y1 = Math.round(LH*.43);
+    painel(y1,h1);
+    var n1 = Math.floor(tt*24), MSG = ["Oi, Nana.","Lembrei de você, por isso","tô aqui fazendo isso aqui","pra você, tá?","Te amo. \u2665"];
+    for (var m1=0;m1<MSG.length;m1++){
+      var car = MSG[m1].split("");
+      if (n1>0) texto(car.slice(0,n1).join(""), LW/2, y1+10+m1*13, "#4a2436");
+      n1 -= car.length;
+    }
+    if (n1>0) botao(["Abrir a cartinha"], y1+h1+10, t);
+  }
+
+  else if (E.tela === 2 || E.tela === 4){
+    var ehHoje = (E.tela === 2);
+    texto("Essa frase é para", LW/2, 22, "#f0668a", 2, "#7a1f3e");
+    texto(ehHoje ? "o seu dia de hoje" : "Volte amanhã para", LW/2, 50, "#6b3a49");
+    if (!ehHoje) texto("a próxima frase \u2661", LW/2, 62, "#6b3a49");
+    var y2 = 78, h2 = Math.max(140, LH-y2-100);
+    painel(y2,h2);
+    if (ehHoje){
+      var lin = FRASES[Math.max(0,Math.min(FRASES.length-1, E.frase-1))][2], ct = lin.length*9;
+      texto(lin.join("\n"), LW/2, y2+Math.round((h2-ct)/2), "#6b3a49");
+    } else {
+      texto("Volte amanhã \u2661", LW/2, y2+Math.round(h2/2), "#c93f68");
+    }
+    botao(["Voltar pro começo"], y2+h2-32, t);
+    E.saida = E.botao;
+  }
+
+  else if (E.tela === 3 || E.tela === 5){
+    var peq = (E.tela === 5);
+    var p3 = parado(tt+6); p3.s = peq ? .62 : .85; p3.pulo *= .5;
+    passarinho(LW/2, peq ? 30 : 46, p3);
+    texto(peq ? "Uma surpresa \u2661" : "Pra você, Nana \u2665", LW/2, peq ? 74 : 88, "#f0668a", peq ? 1 : 1, "#7a1f3e");
+    var y3 = peq ? 92 : 104, h3 = LH - y3 - 30;
+    painel(y3, h3);
+    var linhas = peq ? SURPRESA[Math.min(SURPRESA.length-1, E.surp)] : ["A carta tá aqui embaixo,\nna telinha branca.","","Lê com calma, tá? \u2665"];
+    var yy3 = y3 + Math.round(h3/2) - linhas.length*4;
+    for (i=0;i<linhas.length;i++){
+      var L3 = linhas[i].split("\\n");
+      for (j=0;j<L3.length;j++){ if (L3[j]) texto(L3[j], LW/2, yy3, "#6b3a49"); yy3 += 10; }
+      yy3 += 4;
+    }
+    botao([peq ? "Outra surpresa" : "Voltar pro começo"], y3+h3+4, t);
+    E.botaoEm = peq ? "surpresa" : "voltar";
+    E.saida = E.botao;
+  }
+
+  petalas(t,12,19);
+  for (var q=0;q<E.P.length;q++){
+    var o = E.P[q];
+    o.g += dt; o.x += o.vx*dt; o.y += o.vy*dt; o.vx *= .985; o.vy -= 8*dt;
+    if (o.g < o.d) coracao(o.x+Math.sin(o.g*5+o.d*9)*2, o.y, o.k, o.c, o.k>1);
+  }
+  E.P = E.P.filter(function(o){ return o.g < o.d; });
+  moldura(t);
+}
+
+/* ================= 9. tempo e toque ================= */
+function avanca(t, dt){
+  E.apertado = Math.max(0, E.apertado-dt);
+  if (E.k >= 0){
+    var a = E.k; E.k += dt; var cy = Math.round(LH*.47);
+    if (a < 2.65 && E.k >= 2.65) solta(LW/2, cy+18, 26, 62);
+    if (a < 3.3 && E.k >= 3.3) solta(LW/2, cy, 12, 45);
+    if (E.k > DUR){ E.k = -1; vai(1,t); }
+  }
+}
+function vai(n,t){ E.tela = n; E.t0 = t; if (n !== 3) barraFecha(); if (n === 3) setTimeout(barraAbre, 600); }
+function dentro(x,y,b,f){
+  f = f||0;
+  return !!b && x >= b.x-f && x <= b.x+b.w+f && y >= b.y-f && y <= b.y+b.h+f;
+}
+function toca(x,y){
+  var b = E.antes;
+  E.apertado = .2;
+  if (E.tela === 0){
+    if (dentro(x,y,b,10)){                    /* os tres pontinhos */
+      var o = oDiaDeHoje();
+      E.frase = o.n; E.tela = o.novo ? 2 : 4; E.t0 = T;
+      return;
+    }
+    if (E.k < 0 && dentro(x,y,E.carinho,8)){  /* o botao do carinho */
+      E.k = 0; E.t0 = T; return;
+    }
+    if (E.k < 0){ E.k = 0; E.t0 = T; }        /* tocou em qualquer outro lugar da tela */
+    return;
+  }
+  if (E.tela === 1){ if (dentro(x,y,b,8)) vai(3,T); return; }
+  if (E.tela === 2){ if (dentro(x,y,b,8)){ marcou(); vai(5,T); } return; }
+  if (E.tela === 4){ if (dentro(x,y,b,8)) vai(0,T); return; }
+  if (E.tela === 5){
+    if (E.botaoEm === "surpresa"){ E.surp = (E.surp+1) % SURPRESA.length; E.t0 = T; }
+    else vai(0,T);
+    return;
+  }
+  if (E.tela === 3){ if (dentro(x,y,b,8)) vai(0,T); return; }
+}
+
+/* ================= 10. a barra da carta ================= */
+var BARRA = null;
+var CARTA = ["Pra voc\u00ea, Nana. \u2665", "", "Eu queria que voc\u00ea soubesse de", "algumas coisinhas que talvez nem", "sempre consiga enxergar em si mesma.", "", "Voc\u00ea n\u00e3o precisa mudar seu jeito", "de falar, suas g\u00edrias, sua", "personalidade ou diminuir quem voc\u00ea", "\u00e9 para ser aceita. N\u00e3o precisa", "tentar ser igual \u00e0s suas amigas,", "nem se comparar com ningu\u00e9m. Voc\u00ea", "tem seu pr\u00f3prio jeitinho, sua", "pr\u00f3pria ess\u00eancia, e isso n\u00e3o \u00e9", "algo que precise ser corrigido.", "", "Eu sei que \u00e0s vezes voc\u00ea sente", "falta de receber elogios,", "principalmente de quem mais gostaria", "de ouvir. Sei que certas palavras", "machucam, que algumas compara\u00e7\u00f5es", "ficam na cabe\u00e7a e que, \u00e0s vezes,", "voc\u00ea acaba se perguntando se", "realmente \u00e9 importante para as", "pessoas. Mas, Nana, espero que", "voc\u00ea nunca confunda a falta de", "reconhecimento dos outros com a", "falta de valor que voc\u00ea tem.", "", "Voc\u00ea n\u00e3o precisa ser perfeita,", "estar sempre bem, agradar todo", "mundo ou esconder aquilo que sente.", "Pode ter seus dias dif\u00edceis, suas", "d\u00favidas, seus medos e suas", "inseguran\u00e7as. Nada disso faz de", "voc\u00ea algu\u00e9m menos especial.", "", "E, por favor, n\u00e3o seja t\u00e3o dura", "consigo mesma. N\u00e3o fique tentando", "apagar partes de voc\u00ea s\u00f3 porque", "algu\u00e9m n\u00e3o soube enxergar beleza", "nelas. Seu jeito tamb\u00e9m merece", "carinho, sua voz tamb\u00e9m merece ser", "ouvida e seus sentimentos tamb\u00e9m", "merecem cuidado.", "", "Queria que voc\u00ea conseguisse se", "enxergar com um pouquinho da", "gentileza que merece receber. Que", "entendesse que n\u00e3o precisa disputar", "aten\u00e7\u00e3o, competir com ningu\u00e9m ou", "provar que \u00e9 suficiente.", "", "E quando sua cabe\u00e7a come\u00e7ar a te", "convencer do contr\u00e1rio, lembre-se:", "voc\u00ea n\u00e3o precisa conquistar o", "direito de ser querida sendo", "outra pessoa.", "", "Espero que, aos pouquinhos, voc\u00ea", "aprenda a gostar de si mesma sem", "precisar da aprova\u00e7\u00e3o de todo mundo.", "E que nunca faltem pessoas que", "fa\u00e7am voc\u00ea se sentir acolhida,", "respeitada e valorizada exatamente", "como \u00e9.", "", "Voc\u00ea n\u00e3o precisa ser diferente para", "merecer coisas bonitas, Nana.", "Voc\u00ea j\u00e1 merece. \u2665"];
+function barraFecha(){ if (BARRA) BARRA.className = "fecha"; ajusta(); }
+function barraAbre(){
+  if (!BARRA) return;
+  var h = "";
+  for (var i=0;i<CARTA.length;i++){
+    h += CARTA[i] === "" ? "<p>&nbsp;</p>" : "<p>" + CARTA[i] + "</p>";
+  }
+  h += "<p class='fim'>Você não precisa ser diferente para merecer coisas bonitas, Nana. Você já merece. \u2665</p>";
+  h += "<button id='btvolta'>Voltar pro começo</button>";
+  BARRA.innerHTML = h;
+  BARRA.className = "";
+  BARRA.scrollTop = 0;
+  ajusta();
+  var bb = document.getElementById("btvolta");
+  if (bb) bb.addEventListener("click", function(ev){ ev.stopPropagation(); vai(0,T); });
+}
+
+/* ================= 11. liga ================= */
+var CX = null, ESC = 1, ULT = 0, T = 0, IM = null;
+function cartaAberta(){ return !!BARRA && BARRA.className !== "fecha"; }
+function ajusta(){
+  var cv = document.getElementById("tela");
+  var d = (typeof window !== "undefined" && window.devicePixelRatio) ? window.devicePixelRatio : 1;
+  var w = (typeof window !== "undefined") ? window.innerWidth : 1280;
+  var h = (typeof window !== "undefined") ? window.innerHeight : 800;
+  var e;
+  if (cartaAberta()){
+    /* a carta ocupa a maior parte: o desenho vira uma faixa pequena em cima */
+    e = Math.min(w/LW, (h*0.42)/LH);
+  } else {
+    e = Math.min(w/LW, h/LH);
+  }
+  if (e > 1) e = Math.floor(e*100)/100;
+  ESC = e/d;
+  cv.style.width = Math.round(LW*ESC)+"px";
+  cv.style.height = Math.round(LH*ESC)+"px";
+}
+function liga(){
+  if (typeof document === "undefined") return false;
+  var cv = document.getElementById("tela");
+  if (!cv || !cv.getContext) return false;
+  CX = cv.getContext("2d");
+  BARRA = document.getElementById("barra");
+  cv.width = LW; cv.height = LH;
+  return true;
+}
+function cola(){
+  if (!CX) return;
+  if (!IM || IM.width !== LW || IM.height !== LH) IM = CX.createImageData(LW, LH);
+  for (var i=0;i<PX.length;i++) IM.data[i] = PX[i];
+  CX.putImageData(IM, 0, 0);
+}
+function quadro(){
+  if (typeof requestAnimationFrame === "function") requestAnimationFrame(quadro);
+  var agora = Date.now();
+  if (agora - ULT < 40) return;
+  var dt = Math.min(.1, (agora-ULT)/1000);
+  if (!ULT) dt = .04;
+  ULT = agora; T += dt;
+  avanca(T, dt);
+  desenha(T, dt);
+  cola();
+}
+if (liga()){
+  carrega();
+  ajusta();
+  if (typeof window !== "undefined"){
+    window.addEventListener("resize", ajusta);
+    setTimeout(ajusta, 120);
+  }
+  var cv2 = document.getElementById("tela");
+  function ponto(ev){
+    var r = cv2.getBoundingClientRect();
+    var x = (ev.clientX - r.left) / (r.width/LW);
+    var y = (ev.clientY - r.top) / (r.height/LH);
+    toca(x, y);
+  }
+  cv2.addEventListener("click", ponto);
+  cv2.addEventListener("touchstart", function(ev){
+    if (ev.touches && ev.touches[0]){ ponto(ev.touches[0]); if (ev.preventDefault) ev.preventDefault(); }
+  });
+  requestAnimationFrame(quadro);
+}
+</script>
+</body>
+</html>
